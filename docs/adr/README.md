@@ -36,3 +36,4 @@ Records are numbered in the order they were made, and a later record may replace
 | [0030](0030-agent-trace-contract.md) | One trace contract for every agent, with gateway spans that hold content only when asked |
 | [0031](0031-openobserve-for-evals-and-agent-telemetry.md) | OpenObserve stores and shows eval results and agent telemetry |
 | [0032](0032-agents-can-do-everything-the-screens-do.md) | Agents can do everything the screens do |
+| [0033](0033-next-steps-come-from-the-server.md) | Next steps come from the server, for people and agents |

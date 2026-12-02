@@ -42,6 +42,21 @@ With no saved choice, the app follows the system setting.
 - `SectionCard` is a titled region. It is named by its title, so people and tests can find it by name.
 - `SkipLink` lets keyboard users jump past the header.
 
+## Offer the next step
+
+Use it when an operation leaves one obvious next step ([ADR 0033](adr/0033-next-steps-come-from-the-server.md)).
+The server sends the steps as `next_steps`; the screen never works them out.
+
+- Open a PrimeVue `Dialog` only right after the person's own action succeeded, and only when `next_steps` has exactly one step.
+  Never open it because a page loaded.
+- The header names the step (`label`), the body says why (`reason`), the primary button opens the step, and "Later" is a secondary button.
+- The primary button opens the step, such as an upload form or a filtered page, and never runs it.
+  A critical step still confirms.
+- Remember "Later" in the browser for that record and `kind`, and forget it when the step's state changes.
+- The page that manages the record shows the whole list in a `SectionCard` named "Next step", with one button per step.
+
+The shared dialog and card are built with the first module that returns `next_steps`.
+
 ## Checks
 
 `just frontend-check` runs the type check, the lint with boundaries rules, the unit tests and the colour check.
