@@ -145,6 +145,31 @@ It may import from `api` and `shared`, and from itself, but never from another m
 Boundaries lint enforces this, and a module's feature folders count as part of that module.
 Server calls use the generated query options, such as `usersSelfReadOptions()`, and never a hand-written URL.
 
+## Routes agents can use
+
+An agent can do everything a screen does, through the same routes ([ADR 0032](adr/0032-agents-can-do-everything-the-screens-do.md)).
+[docs/agent-api.md](agent-api.md) explains each rule with the failure it prevents.
+Check a feature against this list before review:
+
+- The server computes every business value a screen shows, and returns it as a field.
+- Every value an import writes can also be set with a normal operation.
+- Every file export has a JSON read, and the export renders that read.
+- The service and repository apply permissions and data scope, so no screen hides data the API returns.
+- An import is staged: upload, read the issues as JSON, resolve them by operation, then apply the staged result by id.
+  Applying refuses with `staged_result_changed` when it changed since it was read, and a second apply changes nothing.
+- Every row a person can act on has a stable id or key, and aliases are only a convenience.
+- Lists filter on the keys people use, such as department, year-month and category.
+- An edit to many rows has a batch operation with `dry_run`, which saves every row or none.
+- A create is idempotent, through a natural key or an idempotency key.
+- A stale write answers 409 with the current version and value.
+- A derived value refuses an edit with a problem that names where to change it.
+- Each problem has a stable `code`, the field path and what to do next, and the screen shows the server's text.
+- `confirm=True` is on any operation that closes a lifecycle stage, overwrites other people's changes, changes many records at once or messages people.
+- Every change writes an audit event that says whether an agent made it.
+- Periods are machine values such as `2026-10`, with any label beside them.
+- Work that can outlast a request is a job with status and result operations.
+- The agent's instructions and an eval task change in the same pull request as the workflow.
+
 ## Adding a module
 
 Run `just new-module <name>`.

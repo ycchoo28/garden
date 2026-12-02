@@ -35,3 +35,4 @@ Records are numbered in the order they were made, and a later record may replace
 | [0029](0029-own-agent-eval-system.md) | Our own eval runner, with one cloned database per trial and graders that read real state |
 | [0030](0030-agent-trace-contract.md) | One trace contract for every agent, with gateway spans that hold content only when asked |
 | [0031](0031-openobserve-for-evals-and-agent-telemetry.md) | OpenObserve stores and shows eval results and agent telemetry |
+| [0032](0032-agents-can-do-everything-the-screens-do.md) | Agents can do everything the screens do |
