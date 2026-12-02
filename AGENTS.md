@@ -64,6 +64,7 @@ Read it before you change anything, then read the folder you work in.
 - [README.md](README.md) for the local setup and the ports.
 - [GLOSSARY.md](GLOSSARY.md) for the domain words. Use these terms and avoid the ones it lists as terms to avoid.
 - [docs/code-patterns.md](docs/code-patterns.md) for how to write a route, a service, a repository and a test.
+- [docs/agent-api.md](docs/agent-api.md) for designing routes so an agent can do everything a screen does ([ADR 0032](docs/adr/0032-agents-can-do-everything-the-screens-do.md)).
 - [docs/ui.md](docs/ui.md) for the frontend shell and colour rules.
 - [docs/wsl-testing.md](docs/wsl-testing.md) for remote WSL 2 acceptance testing (`just wsl-accept` and `win-test-wsl`).
 - [docs/adr/README.md](docs/adr/README.md) for the decisions and why they were made.

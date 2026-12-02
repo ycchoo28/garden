@@ -44,6 +44,7 @@
     "vue-tsc": "2.2.12"
   },
   "overrides": {
-    "js-yaml": "4.3.2"
+    "js-yaml": "4.3.2",
+    "cross-spawn": "7.1.0"
   }
 }
