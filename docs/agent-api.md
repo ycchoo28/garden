@@ -24,6 +24,7 @@ What it cannot do is click, look at a screen, or remember state that lives only 
 - After a status change, such as a month close, can the same work still be reached?
 - Would an agent need many calls for what the screen does in one go?
 - If an agent repeats this call after a timeout, what happens?
+- Is there an obvious next step after this operation, and does the server say what it is?
 
 ## The rules, one by one
 
@@ -165,3 +166,14 @@ Where undo is practical, it is an operation, as a batch undo is.
 **Breaks when** a workflow exists in the API but nothing tells an agent how to use it, or no agent has tried it.
 **Build:** update the agent's instructions for the workflow in the same change, and add at least one eval task for a new workflow ([ADR 0029](adr/0029-own-agent-eval-system.md)).
 **Check:** the eval runs.
+
+### 19. Next steps come from the server
+
+**Breaks when** a screen decides the next step itself, so the logic lives in the browser and an agent gets no guidance.
+It also breaks when an agent treats a suggested step as an order and runs a chain the person did not ask for.
+**Example:** after a knowledge batch is prepared, the obvious next step is to ask for its approval.
+**Build:** return `next_steps` from the record and from each operation that moves it, as [ADR 0033](adr/0033-next-steps-come-from-the-server.md) describes.
+Each step has `kind`, `operation`, `arguments`, `label`, `reason`, `critical`, `person_only` and `needs`.
+Compute it in the service, leave out steps the person may not take, mark the ones an Agent login may not take as `person_only`, and write `label` and `reason` from templates with no stored data in them.
+The screen shows it as a dialog or a card ([docs/ui.md](ui.md#offer-the-next-step)), and the basics skill tells agents to offer a step rather than run it.
+**Check:** an API test asserts `next_steps` after each operation in the chain, and an eval task checks that the agent offers a step outside the request without running it.

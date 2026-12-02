@@ -168,6 +168,7 @@ Check a feature against this list before review:
 - Every change writes an audit event that says whether an agent made it.
 - Periods are machine values such as `2026-10`, with any label beside them.
 - Work that can outlast a request is a job with status and result operations.
+- A chain of steps returns `next_steps` from the server ([ADR 0033](adr/0033-next-steps-come-from-the-server.md)), filtered by permission, with `label` and `reason` written from templates.
 - The agent's instructions and an eval task change in the same pull request as the workflow.
 
 ## Adding a module
