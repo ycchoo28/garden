@@ -1,0 +1,26 @@
+"""Create the table of the __NAME__ list, with the index its sort uses."""
+
+from collections.abc import Sequence
+
+import sqlalchemy as sa
+from alembic import op
+
+revision: str = "__LIST_REVISION__"
+down_revision: str | None = "__REVISION__"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
+
+
+def upgrade() -> None:
+    op.create_table(
+        "entry",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("name", sa.String(length=200), nullable=False),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_entry")),
+        schema="__NAME__",
+    )
+    op.create_index("ix_entry_name_id", "entry", ["name", "id"], schema="__NAME__")
+
+
+def downgrade() -> None:
+    op.drop_table("entry", schema="__NAME__")

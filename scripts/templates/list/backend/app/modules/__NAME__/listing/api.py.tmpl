@@ -1,0 +1,45 @@
+"""The paged list route. The docs explain the declaration: docs/code-patterns.md, "Lists"."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query
+
+from app.core.users import CurrentPerson, require
+from app.modules.__NAME__.listing.schemas import EntryOut
+from app.modules.__NAME__.listing.service import ListingService, get_listing_service
+from app.shared.operations import op
+from app.shared.paging import Page, Paged
+
+router = APIRouter()
+
+ENTRIES = Paged(
+    table="__NAME__.entry",
+    growth="people",
+    sort=("name", "id"),
+    index="ix_entry_name_id",
+)
+
+
+@router.get(
+    "/entries",
+    response_model=Page[EntryOut],
+    **op(
+        "__NAME__.entry.list",
+        "List the __NAME__ entries by name.",
+        confirm=False,
+        collections={"$.items": ENTRIES},
+    ),
+)
+async def list_entries(
+    _person: Annotated[CurrentPerson, require("__NAME__.view")],
+    service: Annotated[ListingService, Depends(get_listing_service)],
+    limit: Annotated[int, ENTRIES.limit_param()] = ENTRIES.default_limit,
+    offset: Annotated[int, ENTRIES.offset_param()] = 0,
+    name_prefix: Annotated[
+        str | None, Query(description="Only entries whose name starts with this.")
+    ] = None,
+) -> Page[EntryOut]:
+    rows = await service.page(limit + 1, offset=offset, name_prefix=name_prefix)
+    return ENTRIES.offset_page(
+        rows, limit=limit, offset=offset, total=await service.count(name_prefix=name_prefix)
+    )

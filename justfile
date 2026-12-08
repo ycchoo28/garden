@@ -439,8 +439,9 @@ frontend-audit:
     cd frontend && bun audit --audit-level=high ${ignores[@]+"${ignores[@]}"}
 
 # Scaffold a new business module: backend package, schema migration, starter tests and frontend folder.
-new-module name:
-    uv run --project backend python scripts/new_module.py "{{name}}"
+# Add --list to start it with a paged list: the table and index, the route and a traversal test.
+new-module name *flags:
+    uv run --project backend python scripts/new_module.py "{{name}}" {{flags}}
 
 # Scaffold a new agent eval task and unit test following the repo's grader standards.
 new-eval task_id *args:

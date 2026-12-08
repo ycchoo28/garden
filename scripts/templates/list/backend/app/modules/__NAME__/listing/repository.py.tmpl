@@ -1,0 +1,40 @@
+"""Database access of the list."""
+
+from collections.abc import Sequence
+from typing import Annotated
+
+from fastapi import Depends
+from sqlalchemy import ColumnElement, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.modules.__NAME__.models import Entry
+from app.shared.db import get_session
+
+
+class ListingRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def page(self, limit: int, *, offset: int, name_prefix: str | None) -> Sequence[Entry]:
+        query = (
+            select(Entry)
+            .where(*_matching(name_prefix))
+            .order_by(Entry.name, Entry.id)
+            .offset(offset)
+            .limit(limit)
+        )
+        return (await self._session.scalars(query)).all()
+
+    async def count(self, *, name_prefix: str | None) -> int:
+        query = select(func.count(Entry.id)).where(*_matching(name_prefix))
+        return (await self._session.scalars(query)).one()
+
+
+def _matching(name_prefix: str | None) -> list[ColumnElement[bool]]:
+    return [] if name_prefix is None else [Entry.name.startswith(name_prefix, autoescape=True)]
+
+
+def get_listing_repository(
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> ListingRepository:
+    return ListingRepository(session)

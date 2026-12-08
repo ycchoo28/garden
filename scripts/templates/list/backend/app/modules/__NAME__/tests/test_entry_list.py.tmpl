@@ -1,0 +1,41 @@
+import uuid
+
+import pytest
+from fastapi import FastAPI
+from httpx import AsyncClient
+
+from app.config import get_settings
+from app.core.users import CurrentPerson, current_person
+from app.core.users.scope import DataScope
+from app.modules.__NAME__.models import Entry
+from app.shared.db import session_factory
+from app.shared.ids import new_id
+from tests.paging import assert_pages_through
+
+pytestmark = pytest.mark.asyncio(loop_scope="session")
+
+
+async def test_the_list_pages_through_every_match(app: FastAPI, client: AsyncClient) -> None:
+    department = uuid.uuid4()
+    viewer = CurrentPerson(
+        id=uuid.uuid4(),
+        name="Viewer",
+        email="viewer@example.test",
+        department_id=department,
+        department_code="test",
+        department_name="Test",
+        roles=frozenset(),
+        permissions=frozenset({"__NAME__.view"}),
+        scope=DataScope(all_departments=False, department_ids=frozenset({department})),
+    )
+    app.dependency_overrides[current_person] = lambda: viewer
+    # Names that tie, so only the id orders them, and one the filter leaves out.
+    names = ["Apple", "Apple", "Apple", "Apricot", "Apt"]
+    inside = [Entry(id=new_id(), name=name) for name in names]
+    expected = [str(row.id) for row in sorted(inside, key=lambda row: (row.name, row.id))]
+    async with session_factory(get_settings().database_url)() as session:
+        session.add_all([*inside, Entry(name="Banana")])
+        await session.commit()
+    await assert_pages_through(
+        client, "/api/__NAME__/entries", expected, params={"name_prefix": "Ap"}
+    )
