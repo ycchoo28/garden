@@ -1,0 +1,3 @@
+{"type": "eval.mcp", "servers": []}
+{"type":"error","timestamp":1796766111212,"sessionID":"ses_da864eba4ffeYNh2oVcg8qC0YO","error":{"type":"provider.auth","message":"Incorrect API key provided.","status":401,"response":{"body":"{\"error\": {\"type\": \"invalid_api_key\", \"code\": \"invalid_api_key\", \"message\": \"Incorrect API key provided.\"}}"}}}
+{"type": "eval.sessions", "sessions": [{"parentID": null, "outcome": "failed", "cost": 0, "tokens": {"input": 0, "output": 0, "reasoning": 0, "cache": {"read": 0, "write": 0}}}]}

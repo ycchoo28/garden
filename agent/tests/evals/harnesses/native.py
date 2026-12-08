@@ -33,7 +33,7 @@ from tests.evals.harnesses.base import (
 )
 from tests.evals.harnesses.environment import base_environment
 from tests.evals.harnesses.isolation import check_home, check_no_guidance
-from tests.evals.harnesses.logins import Login, LoginStore, write_private
+from tests.evals.harnesses.logins import Login, LoginStore, refreshed_files, write_private
 from tests.evals.harnesses.otlp_relay import start_relay
 from tests.evals.harnesses.process import HarnessRun, run_harness
 from tests.evals.harnesses.sandbox import (
@@ -104,6 +104,8 @@ class Turn:
     parse: Callable[[str], list[HarnessEvent]]
     # Generated config, by its path inside the home.
     files: dict[str, str] = field(default_factory=dict[str, str])
+    # A script that starts the command itself, inside the sandbox.
+    wrapper: tuple[Path, ...] = ()
 
 
 def provider_error(status: int | None, message: str, *, name: str) -> HarnessError:
@@ -146,9 +148,8 @@ class NativeHarness(ABC):
     trial_parent: Path | None = Path("/var/tmp")
 
     def __init__(self, *, environ: dict[str, str], effort: str | None = None) -> None:
-        if effort is not None and effort not in self.efforts:
-            choices = ", ".join(self.efforts) or "none"
-            raise StepFailed(f"{self.name} takes no effort `{effort}` (choices: {choices}).")
+        if effort is not None:
+            self.check_effort(effort)
         self.environ = environ
         self.effort = effort
         self.logins = LoginStore.from_environment(environ)
@@ -160,6 +161,11 @@ class NativeHarness(ABC):
     def check_model(self, model: str) -> None:
         """Refuse an alias or a name that is not a full model id."""
 
+    def check_effort(self, effort: str) -> None:
+        if effort not in self.efforts:
+            choices = ", ".join(self.efforts) or "none"
+            raise StepFailed(f"{self.name} takes no effort `{effort}` (choices: {choices}).")
+
     @abstractmethod
     def turn(self, spec: TurnSpec) -> Turn: ...
 
@@ -167,11 +173,21 @@ class NativeHarness(ABC):
     def create_login(self, *, api_key: bool) -> Login:
         """Run the harness's own login flow, apart from the everyday one."""
 
-    def run_login(self, args: list[str], *, env: dict[str, str], keep: str | None = None) -> str:
+    def refreshed_login(self, home: Path, login: Login) -> Login:
+        """The login as the harness left it in a home, with any token it refreshed."""
+        return refreshed_files(home, login)
+
+    def run_login(
+        self,
+        args: list[str],
+        *,
+        env: dict[str, str],
+        read: Callable[[Path], str] = lambda _: "",
+    ) -> str:
         """Run the CLI's own sign-in on the developer's terminal, in the sandbox.
 
         The home is new and empty, and neither the everyday login nor a keyring can be reached.
-        Returns the content of the file `keep` names, relative to that home.
+        Returns what `read` finds in that home before it is removed.
         """
         program = self._program()
         if program is None:
@@ -195,10 +211,8 @@ class NativeHarness(ABC):
                 },
                 check=False,
             )
-            if keep is None:
-                return ""
             try:
-                return (home / keep).read_text(encoding="utf-8")
+                return read(home)
             except OSError as error:
                 raise StepFailed(
                     f"{self.program} stored no login file, so nothing was saved."
@@ -299,7 +313,7 @@ class NativeHarness(ABC):
                 home=home,
                 system_prompt=system_prompt,
             )
-            lease = self.logins.lend(self.name, home, login)
+            lease = self.logins.lend(self.name, home, login, refresh=self.refreshed_login)
             try:
                 launch = self._launch(spec, workspace, lease.login, close=lease.close)
                 run = run_harness(
@@ -336,7 +350,7 @@ class NativeHarness(ABC):
             home=home,
             mcp=McpServerSpec(sys.executable, (str(launcher), "mcp"), mcp_env),
         )
-        lease = self.logins.lend(self.name, home)
+        lease = self.logins.lend(self.name, home, refresh=self.refreshed_login)
         try:
             return self._launch(
                 spec,
@@ -386,8 +400,11 @@ class NativeHarness(ABC):
         for relative, content in turn.files.items():
             write_private(spec.home / relative, content)
         check_home(spec.home, (written or set()) | set(turn.files) | set(login.files))
-        check_no_guidance(workspace, spec.home, up_to=spec.home.parent)
+        generated = {spec.home / relative for relative in turn.files}
+        check_no_guidance(workspace, spec.home, up_to=spec.home.parent, generated=generated)
         command, readable = program_paths(program, self.environ)
+        if turn.wrapper:
+            command = [sys.executable, "-I", *map(str, turn.wrapper), *command]
         env = {
             **base_environment(self.environ),
             **turn.env,
@@ -399,7 +416,7 @@ class NativeHarness(ABC):
             command=sandbox_command(
                 [*command, *turn.args],
                 writable=[spec.home, workspace],
-                readable=[*readable, *python_paths()],
+                readable=[*readable, *python_paths(), *turn.wrapper],
                 cwd=workspace,
             ),
             env=env,

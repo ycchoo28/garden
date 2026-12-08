@@ -321,7 +321,7 @@ agent-eval *args:
     just eval-dashboards >/dev/null 2>&1 || true
     exit $status
 
-# Create the eval login of a native harness (claude, codex, agy), kept outside the repository.
+# Create the eval login of a native harness (claude, codex, agy, opencode), kept outside the repository.
 agent-eval-login *args:
     cd agent && uv run python -m tests.evals.login {{args}}
 

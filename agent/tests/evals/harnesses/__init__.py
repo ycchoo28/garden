@@ -13,6 +13,7 @@ from tests.evals.harnesses.claude import ClaudeHarness
 from tests.evals.harnesses.codex import CodexHarness
 from tests.evals.harnesses.dsh import DshHarness
 from tests.evals.harnesses.native import NativeHarness
+from tests.evals.harnesses.opencode import OpenCodeHarness
 
 DEFAULT_HARNESS = DshHarness.name
 
@@ -21,6 +22,7 @@ LOGIN_HARNESSES: dict[str, type[NativeHarness]] = {
     ClaudeHarness.name: ClaudeHarness,
     CodexHarness.name: CodexHarness,
     AgyHarness.name: AgyHarness,
+    OpenCodeHarness.name: OpenCodeHarness,
 }
 
 

@@ -23,3 +23,12 @@ Session ids and paths are replaced.
 | `agy/daily_quota.jsonl` | agy 1.5.26 | The same, answered 429 with a daily quota message. |
 | `agy/outage.jsonl` | agy 1.5.26 | The same, answered 503. |
 | `agy/unknown_model.jsonl` | agy 1.5.26 | A model name the command line does not know. |
+| `opencode/tool_call_and_answer.jsonl` | opencode 2.0.32, `run --format=json` through `opencode_turn.py` | A sandboxed trial against a scripted chat completions API: one Garden tool call, then an answer. |
+| `opencode/login_refused.jsonl` | opencode 2.0.32 | A question with no tools; the scripted API refused the key. |
+| `opencode/rate_limited.jsonl` | opencode 2.0.32 | The same, answered 429 until OpenCode gave up. |
+| `opencode/long_wait.jsonl` | opencode 2.0.32 | The same, answered 429 with a one-hour `Retry-After`; the helper ended it. |
+| `opencode/insufficient_quota.jsonl` | opencode 2.0.32 | The same, answered `insufficient_quota`. |
+| `opencode/outage.jsonl` | opencode 2.0.32 | The same, answered 503. Its error type was renamed to `provider.server-error` when scrubbed. |
+| `opencode/unknown_model.jsonl` | opencode 2.0.32 | A model the provider does not have. |
+| `opencode/unknown_variant.jsonl` | opencode 2.0.32 | An effort the model does not have. |
+| `opencode/tools_never_connected.jsonl` | `opencode_turn.py` with opencode 2.0.32 | An MCP server command that exits at once. |

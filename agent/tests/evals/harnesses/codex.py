@@ -231,6 +231,6 @@ class CodexHarness(NativeHarness):
         auth = self.run_login(
             ["login", "--device-auth", '--config=cli_auth_credentials_store="file"'],
             env={"CODEX_HOME": "~/.codex"},
-            keep=_AUTH_FILE,
+            read=lambda home: (home / _AUTH_FILE).read_text(encoding="utf-8"),
         )
         return Login(files={_AUTH_FILE: auth})

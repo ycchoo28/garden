@@ -212,5 +212,9 @@ class AgyHarness(NativeHarness):
     def create_login(self, *, api_key: bool) -> Login:
         if api_key:
             return Login(env={_API_KEY_ENV: paste_secret("Paste the Gemini API key")})
-        token = self.run_login(["acp", "--login"], env=_ENV, keep=_TOKEN_FILE)
+        token = self.run_login(
+            ["acp", "--login"],
+            env=_ENV,
+            read=lambda home: (home / _TOKEN_FILE).read_text(encoding="utf-8"),
+        )
         return Login(files={_TOKEN_FILE: token})

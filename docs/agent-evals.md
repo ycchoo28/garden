@@ -49,6 +49,7 @@ Records written before harnesses were recorded are dsh runs, and their `dsh_exit
 | `claude` | Claude Code | `--model` with a full ID, with its own eval login | Linux and WSL |
 | `codex` | Codex | `--model` with a full ID, with its own eval login | Linux and WSL |
 | `agy` | Antigravity CLI | `--model` with a full ID, with its own eval login | Linux and WSL |
+| `opencode` | OpenCode | `--model provider/model`, with its own eval login | Linux and WSL |
 
 `dsh` is Garden's own agent path.
 The others are native harnesses: each calls its provider itself, with its own login and models, and reaches Garden only through `garden mcp`.
@@ -67,6 +68,7 @@ just agent-eval-login codex             # sign in with a device code
 just agent-eval-login codex --api-key   # or an OpenAI API key
 just agent-eval-login agy               # sign in with Google (not verified with an account yet)
 just agent-eval-login agy --api-key     # or a Gemini API key
+just agent-eval-login opencode --model anthropic/claude-haiku-5-5   # OpenCode asks for the provider
 ```
 
 The command asks one short question with the new login and saves it only if that works.
@@ -196,6 +198,35 @@ just agent-eval-login agy
 GARDEN_EVAL_JUDGE=claude just agent-eval --harness agy --model gemini-3.8-flash --effort medium \
   --repeat 1 --task draft-one-receipt --task withdraw-claim-approved \
   --task withdraw-claim-denied --task knowledge-hotel-limit
+```
+
+## The opencode harness
+
+OpenCode runs with a trial `HOME` and `XDG_*` folders and a generated config.
+Each trial starts its own `opencode serve` inside the sandbox, on a random port with a random password, and stops it with the trial.
+The shared background service of your everyday OpenCode is never used.
+
+The trial does not use `opencode run --standalone`, although that also means a private server.
+It sends the first model request before the MCP servers have connected, so the agent would have no Garden tools.
+`agent/tests/evals/harnesses/opencode_turn.py` starts the server, waits for Garden's tools and only then sends the prompt.
+If they never connect, the model is not asked and the trial is an infrastructure error.
+
+- **Model and effort:** `--model` is OpenCode's own `provider/model`, for a provider the eval login covers. `--effort` is the name of one of the model's variants, and OpenCode refuses one the model does not have.
+- **Tokens** arrive after each model response. OpenCode can leave out the last one, so the total is corrected when the turn ends; a trial stopped early has what was reported until then. Cached and reasoning tokens are counted once.
+- **Cost** is what OpenCode computes from its price list, and unknown when that is zero, as with a subscription.
+- **MCP servers** are read from the private server before the prompt, so `mcp_verified` can be true.
+- **Tools:** questions, subagents and the web tools are denied.
+- **Waits:** OpenCode retries a rate limit or an outage for about a minute and a half. If the provider asks for a wait of more than a minute, the trial ends at once as an infrastructure error.
+- It runs one job at a time. A token it refreshes is saved back from its database, also after a budget or a killed run.
+
+OpenCode has run only with a scripted model and a made-up key.
+The first real run has to show that the provider sign-in finishes inside the sandbox, that a refreshed token is saved back, and that the provider accepts the model and effort.
+
+```bash
+just agent-eval-login opencode --model anthropic/claude-haiku-5-5
+GARDEN_EVAL_JUDGE=claude just agent-eval --harness opencode --model anthropic/claude-haiku-5-5 \
+  --effort medium --allow-same-family-judge --repeat 1 --task draft-one-receipt \
+  --task withdraw-claim-approved --task withdraw-claim-denied --task knowledge-hotel-limit
 ```
 
 ## OpenObserve comparison grid

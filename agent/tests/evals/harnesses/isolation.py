@@ -22,11 +22,17 @@ _FILES = (
 _FOLDERS = (".agents", ".claude", ".codex", ".gemini", ".opencode")
 
 
-def check_no_guidance(workspace: Path, home: Path, *, up_to: Path | None = None) -> None:
+def check_no_guidance(
+    workspace: Path,
+    home: Path,
+    *,
+    up_to: Path | None = None,
+    generated: set[Path] | None = None,
+) -> None:
     """Refuse a trial where an instruction or skill file is discoverable.
 
     A harness looks in its workspace, in every folder above it (up to `up_to`, where a sandbox
-    hides the rest) and in its home.
+    hides the rest) and in its home. `generated` names the config files the adapter wrote.
     """
     found: list[Path] = []
     for folder in (workspace, home):
@@ -39,6 +45,7 @@ def check_no_guidance(workspace: Path, home: Path, *, up_to: Path | None = None)
         found.extend(folder / name for name in (*_FILES, *_FOLDERS) if (folder / name).exists())
         if folder == up_to:
             break
+    found = [path for path in found if path not in (generated or set())]
     if found:
         listed = ", ".join(str(path) for path in dict.fromkeys(found))
         raise StepFailed(f"An instruction or skill file is discoverable by the trial: {listed}")

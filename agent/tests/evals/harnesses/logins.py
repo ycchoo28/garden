@@ -54,7 +54,7 @@ class Login:
         return tuple(found)
 
 
-def _refreshed(home: Path, login: Login) -> Login:
+def refreshed_files(home: Path, login: Login) -> Login:
     """The login with any credential file the harness rewrote. A broken file is ignored."""
     files = dict(login.files)
     for name in files:
@@ -126,7 +126,14 @@ class LoginStore:
             os.fsync(file.fileno())
         os.replace(temporary, self._path(name))
 
-    def lend(self, name: str, home: Path, login: Login | None = None) -> Lease:
+    def lend(
+        self,
+        name: str,
+        home: Path,
+        login: Login | None = None,
+        *,
+        refresh: Callable[[Path, Login], Login] = refreshed_files,
+    ) -> Lease:
         """Write a login's files into `home`. Without `login`, the stored one, saved back after.
 
         A harness that rotates its refresh token must be the only holder, so a lent login with
@@ -148,14 +155,14 @@ class LoginStore:
         fcntl.flock(lock, fcntl.LOCK_EX)
         marker = self._path(name, "lent")
         if stored:
-            self._recover(name, marker)
+            self._recover(name, marker, refresh)
             active = self.load(name) or active
             marker.write_text(str(home), encoding="utf-8")
         for relative, content in active.files.items():
             write_private(home / relative, content)
 
         def release(_: Login) -> None:
-            lease.login = _refreshed(home, lease.login)
+            lease.login = refresh(home, lease.login)
             try:
                 if stored:
                     self.save(name, lease.login)
@@ -168,14 +175,14 @@ class LoginStore:
         lease = Lease(active, release)
         return lease
 
-    def _recover(self, name: str, marker: Path) -> None:
+    def _recover(self, name: str, marker: Path, refresh: Callable[[Path, Login], Login]) -> None:
         """A run that was killed left the login in a trial home, maybe with a newer token."""
         if not marker.exists():
             return
         home = Path(marker.read_text(encoding="utf-8"))
         login = self.load(name)
         if login is not None and home.is_dir():
-            self.save(name, _refreshed(home, login))
+            self.save(name, refresh(home, login))
             # Only ever a trial's own throwaway home.
             if "garden-eval-" in str(home):
                 shutil.rmtree(home, ignore_errors=True)

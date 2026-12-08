@@ -16,7 +16,13 @@ import pytest
 from tests.evals.model_trials import run_model_trials
 from tests.evals.task_types import EvalTask
 from tests.evals.tasks import DRAFT_ONE_RECEIPT
-from tests.evals.trial_world import ReplayAgy, ReplayCodex, ReplayNative, fake_trial_world
+from tests.evals.trial_world import (
+    ReplayAgy,
+    ReplayCodex,
+    ReplayNative,
+    ReplayOpenCode,
+    fake_trial_world,
+)
 from tests.shared.transcript import StepFailed
 
 STREAMS = Path(__file__).with_name("streams")
@@ -44,6 +50,23 @@ def _agy_foreign_call(event: Event) -> None:
         cast(Event, info["parameters"])["ServerName"] = "personal-notes"
 
 
+def _without_opencode_usage(event: Event) -> None:
+    cast(Event, event.get("part", {})).pop("tokens", None)
+    for session in cast(list[Event], event.get("sessions", [])):
+        session.pop("tokens", None)
+
+
+def _opencode_foreign_server(event: Event) -> None:
+    if event.get("type") == "eval.mcp":
+        cast(list[str], event["servers"]).append("personal-notes")
+
+
+def _as_a_trial(event: Event) -> None:
+    """A recording made from a question lists no MCP server; a trial lists Garden's."""
+    if event.get("type") == "eval.mcp":
+        event["servers"] = ["garden"]
+
+
 @dataclass(frozen=True)
 class Case:
     name: str
@@ -60,6 +83,8 @@ class Case:
     again: tuple[str, str]
     refusals: tuple[tuple[str, str, bool], ...]
     aliases: tuple[str, ...]
+    # Applied to a refusal recording before it is replayed.
+    adapt_refusal: Callable[[Event], None] | None = None
 
 
 CASES = [
@@ -99,6 +124,29 @@ CASES = [
             ("outage", "HTTP 503", False),
         ),
         aliases=("gemini", "gemini-3.8-flash-high", "gemini-pro-latest", "pro"),
+    ),
+    Case(
+        name="opencode",
+        adapter=ReplayOpenCode,
+        model="anthropic/claude-haiku-5-5",
+        tokens=240,
+        lists_servers=True,
+        remove_usage=_without_opencode_usage,
+        add_foreign_server=_opencode_foreign_server,
+        tool_call='"type":"tool_use"',
+        again=('"id":"', '"id":"again-'),
+        refusals=(
+            ("login_refused", "just agent-eval-login opencode", True),
+            ("insufficient_quota", "quota exhausted", True),
+            ("unknown_model", "model refused", True),
+            ("unknown_variant", "model refused", True),
+            ("rate_limited", "HTTP 429", False),
+            ("long_wait", "HTTP 429", False),
+            ("outage", "HTTP 503", False),
+            ("tools_never_connected", "never connected", False),
+        ),
+        aliases=("claude-haiku-5-5", "anthropic/", "anthropic/claude-latest", "sonnet"),
+        adapt_refusal=_as_a_trial,
     ),
 ]
 each = pytest.mark.parametrize("case", CASES, ids=[case.name for case in CASES])
@@ -193,6 +241,8 @@ def test_recorded_provider_refusals_are_infrastructure_errors(
     for recording, reason, stops in case.refusals:
         fake_trial_world(monkeypatch)
         lines = _recorded(case, recording)
+        if case.adapt_refusal is not None:
+            lines = _edited(lines, case.adapt_refusal)
 
         summary, trials = _run(case, tmp_path / recording, {1: lines, 2: lines}, repeat=2)
 

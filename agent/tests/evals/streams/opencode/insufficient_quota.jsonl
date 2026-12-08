@@ -1,0 +1,3 @@
+{"type": "eval.mcp", "servers": []}
+{"type":"error","timestamp":1796766201592,"sessionID":"ses_da8638a5fffe1LjfyrQ7MlETw0","error":{"type":"provider.quota","message":"You exceeded your current quota, please check your plan and billing details.","status":429,"response":{"body":"{\"error\": {\"type\": \"insufficient_quota\", \"code\": \"insufficient_quota\", \"message\": \"You exceeded your current quota, please check your plan and billing details.\"}}"}}}
+{"type": "eval.sessions", "sessions": [{"parentID": null, "outcome": "failed", "cost": 0, "tokens": {"input": 0, "output": 0, "reasoning": 0, "cache": {"read": 0, "write": 0}}}]}

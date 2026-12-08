@@ -25,6 +25,7 @@ from tests.evals.harnesses.codex import CodexHarness
 from tests.evals.harnesses.dsh import DshHarness
 from tests.evals.harnesses.logins import LOGIN_DIR_ENV
 from tests.evals.harnesses.native import NativeHarness, TurnSpec
+from tests.evals.harnesses.opencode import OpenCodeHarness
 from tests.evals.task_types import EvalTask
 from tests.shared.stack import Services
 
@@ -200,4 +201,8 @@ class ReplayCodex(ReplayNative, CodexHarness):
 
 
 class ReplayAgy(ReplayNative, AgyHarness):
+    pass
+
+
+class ReplayOpenCode(ReplayNative, OpenCodeHarness):
     pass
