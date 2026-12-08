@@ -86,6 +86,10 @@
         "type": "Utf8"
       },
       {
+        "name": "outcome",
+        "type": "Utf8"
+      },
+      {
         "name": "graders",
         "type": "Utf8"
       },

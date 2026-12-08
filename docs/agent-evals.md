@@ -42,10 +42,27 @@ Every model trial records `harness`, `harness_version` and `harness_exit_code` i
 Cells and pass^k are per task, harness and model.
 Records written before harnesses were recorded are dsh runs, and their `dsh_exit_code` is today's `harness_exit_code`.
 
-### dsh
+## Reading results
+
+Every model trial has an outcome kind, in the run JSON, the eval stream and the terminal summary.
+
+| Outcome | Meaning |
+| --- | --- |
+| `passed` | The harness finished and every grader passed. |
+| `failed` | The agent got it wrong: a grader failed, or the harness reported an error the agent can cause. |
+| `budget_exceeded` | The trial was stopped at its tool-call, time or token budget. |
+| `infrastructure_error` | The trial says nothing about the agent: setup, login, rate limit, provider outage or an event stream with no final answer and no error. |
+
+Infrastructure errors are left out of pass rates and counted separately in each cell, and a cell that is missing a verdict never passes pass^k.
+A login failure or an exhausted quota stops the run, the repeats that did not run are recorded as aborted, and the summary says why.
+Token usage a harness did not report is recorded as unknown (`null`), never as zero.
+Every trial that did not pass keeps its raw event stream, with credentials removed, at the record's `stream_path` under `agent/dist/evals/streams/`.
+
+## The dsh harness
 
 dsh calls the models in `GARDEN_EVAL_MODELS` through the trial API's model gateway, which forwards to `GARDEN_EVAL_UPSTREAM_URL`.
 The record's `gateway_tokens` is what that gateway counted.
+The gateway answers 502 for every upstream refusal, so after such a trial the runner sends the upstream one tiny request to learn whether the key or the quota is the cause.
 
 ## OpenObserve comparison grid
 

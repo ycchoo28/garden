@@ -29,10 +29,19 @@ from tests.evals.artifacts import (
 from tests.evals.embedding import ensure_embedding_server
 from tests.evals.grading import GraderResult, api_json
 from tests.evals.harnesses import DEFAULT_HARNESS, create_harness
-from tests.evals.harnesses.base import Harness, TrialSetup
+from tests.evals.harnesses.base import Harness, HarnessError, TrialSetup
 from tests.evals.harnesses.dsh import DshHarness
-from tests.evals.harnesses.process import redact, run_harness
-from tests.evals.records import harness_of, upgrade_record
+from tests.evals.harnesses.process import HarnessRun, redact, run_harness
+from tests.evals.records import (
+    BUDGET_EXCEEDED,
+    INFRASTRUCTURE_ERROR,
+    OUTCOMES,
+    PASSED,
+    harness_of,
+    judge_trial,
+    outcome_of,
+    upgrade_record,
+)
 from tests.evals.task_types import EvalTask
 from tests.evals.telemetry import EvalTelemetry
 from tests.evals.workspace_files import write_trial_files
@@ -57,16 +66,6 @@ def _number(value: object) -> float | None:
     return float(value)
 
 
-def _budget_reason(record: dict[str, object]) -> str | None:
-    reason = record.get("budget_exceeded")
-    if isinstance(reason, str):
-        return reason
-    failure_reason = record.get("failure_reason")
-    if isinstance(failure_reason, str) and failure_reason.startswith("budget_exceeded:"):
-        return failure_reason.split(":", 1)[1]
-    return None
-
-
 def _aborted_trial(
     *,
     run_id: str,
@@ -76,7 +75,10 @@ def _aborted_trial(
     model: str,
     repeat_number: int,
     requested_repeats: int,
+    outcome: str,
+    failure_reason: str,
 ) -> dict[str, object]:
+    """The record of a repeat that was never run."""
     return {
         "run_id": run_id,
         "trial_id": f"{task.id}/{model}/{repeat_number}",
@@ -89,12 +91,13 @@ def _aborted_trial(
         "repeat": repeat_number,
         "requested_repeats": requested_repeats,
         "passed": False,
-        "failure_reason": "aborted_after_three_budget_failures",
+        "outcome": outcome,
+        "failure_reason": failure_reason,
         "error": None,
         "graders": [],
         "findings": [],
         "tool_calls": 0,
-        "tokens": 0,
+        "tokens": None,
         "gateway_tokens": None,
         "duration_seconds": 0,
         "harness_exit_code": None,
@@ -113,7 +116,8 @@ def _cell_summary(
     task_id: str, harness: str, model: str, records: list[dict[str, object]], repeat: int
 ) -> dict[str, object]:
     completed = [record for record in records if record.get("aborted") is not True]
-    passed = sum(record.get("passed") is True for record in completed)
+    graded = [record for record in completed if outcome_of(record) != INFRASTRUCTURE_ERROR]
+    passed = sum(outcome_of(record) == PASSED for record in graded)
     metrics = {
         "tool_calls": [
             number
@@ -140,10 +144,18 @@ def _cell_summary(
         "repeat": repeat,
         "completed_trials": len(completed),
         "aborted_repeats": len(records) - len(completed),
-        "budget_failures": sum(_budget_reason(record) is not None for record in completed),
+        "outcomes": {
+            outcome: sum(outcome_of(record) == outcome for record in records)
+            for outcome in OUTCOMES
+        },
+        "graded_trials": len(graded),
+        "infrastructure_errors": sum(
+            outcome_of(record) == INFRASTRUCTURE_ERROR for record in records
+        ),
+        "budget_failures": sum(outcome_of(record) == BUDGET_EXCEEDED for record in completed),
         "pass_count": passed,
-        "pass_rate": passed / len(completed) if completed else 0.0,
-        "pass_k": len(completed) == repeat and passed == repeat,
+        "pass_rate": passed / len(graded) if graded else None,
+        "pass_k": len(graded) == repeat and passed == repeat,
         "median_tool_calls": medians["tool_calls"],
         "median_tokens": medians["tokens"],
         "median_duration_seconds": medians["duration_seconds"],
@@ -222,7 +234,7 @@ def run_model_trials(
                     "failure_reason": f"Trial runner failed: {error}",
                     "budget_exceeded": None,
                     "tool_calls": 0,
-                    "tokens": 0,
+                    "tokens": None,
                     "duration_seconds": 0,
                     "findings": [],
                     "graders": [],
@@ -245,7 +257,7 @@ def run_model_trials(
                 "graders": [],
                 "findings": [],
                 "tool_calls": 0,
-                "tokens": 0,
+                "tokens": None,
                 "gateway_tokens": None,
                 "duration_seconds": 0,
                 "harness_exit_code": None,
@@ -271,8 +283,8 @@ def run_model_trials(
                 run_id=active_run_id,
                 trial_id=trial_id,
             )
-            passed = safe_record.get("passed") is True
-            span.set_attribute("garden.eval.passed", passed)
+            span.set_attribute("garden.eval.passed", safe_record.get("passed") is True)
+            span.set_attribute("garden.eval.outcome", outcome_of(safe_record))
             failure_reason = safe_record.get("failure_reason")
             if isinstance(failure_reason, str):
                 span.set_attribute("garden.eval.failure_reason", failure_reason)
@@ -285,10 +297,11 @@ def run_model_trials(
     records_by_cell: list[dict[int, dict[str, object]]] = [{} for _ in cells]
     future_cells: dict[Future[dict[str, object]], tuple[int, int]] = {}
     next_cell = 0
+    stop_reason: str | None = None
 
     def fill_jobs(pool: ThreadPoolExecutor) -> None:
         nonlocal next_cell
-        while len(future_cells) < jobs:
+        while stop_reason is None and len(future_cells) < jobs:
             cell_index = next(
                 (
                     (next_cell + offset) % len(cells)
@@ -315,7 +328,9 @@ def run_model_trials(
                 cell_index, repeat_number = future_cells.pop(future)
                 record = future.result()
                 records_by_cell[cell_index][repeat_number] = record
-                if _budget_reason(record) is not None:
+                if record.get("stops_run") is True and stop_reason is None:
+                    stop_reason = str(record.get("failure_reason"))
+                if outcome_of(record) == BUDGET_EXCEEDED:
                     budget_failures[cell_index] += 1
                     if budget_failures[cell_index] >= 3:
                         aborted[cell_index] = True
@@ -324,41 +339,43 @@ def run_model_trials(
     cell_records: list[list[dict[str, object]]] = []
     for index, (task, model) in enumerate(cells):
         records = records_by_cell[index]
-        if aborted[index]:
-            for repeat_number in range(1, repeat + 1):
-                records.setdefault(
-                    repeat_number,
-                    _aborted_trial(
-                        run_id=active_run_id,
-                        task=task,
-                        harness=harness_name,
-                        harness_version=harness_version,
-                        model=model,
-                        repeat_number=repeat_number,
-                        requested_repeats=repeat,
-                    ),
-                )
-                if records[repeat_number].get("aborted") is True:
-                    record = records[repeat_number]
-                    trial_id = cast(str, record["trial_id"])
-                    with telemetry.trial_span(
-                        run_id=active_run_id,
-                        trial_id=trial_id,
-                        task_id=task.id,
-                        suite=task.suite,
-                        area=task.area,
-                        harness=harness_name,
-                        harness_version=harness_version,
-                        model=model,
-                        repeat=repeat_number,
-                    ) as span:
-                        record["trace_id"] = telemetry.trace_id(span)
-                        span.set_attribute("garden.eval.passed", False)
-                        span.set_attribute(
-                            "garden.eval.failure_reason",
-                            "aborted_after_three_budget_failures",
-                        )
-                        telemetry.record_trial(record)
+        for repeat_number in range(1, repeat + 1):
+            if repeat_number in records:
+                continue
+            # A repeat is left out either by its cell's budget failures or by a stopped run.
+            outcome, reason = (
+                (BUDGET_EXCEEDED, "aborted_after_three_budget_failures")
+                if aborted[index]
+                else (INFRASTRUCTURE_ERROR, f"run_stopped: {stop_reason}")
+            )
+            record = _aborted_trial(
+                run_id=active_run_id,
+                task=task,
+                harness=harness_name,
+                harness_version=harness_version,
+                model=model,
+                repeat_number=repeat_number,
+                requested_repeats=repeat,
+                outcome=outcome,
+                failure_reason=reason,
+            )
+            records[repeat_number] = record
+            with telemetry.trial_span(
+                run_id=active_run_id,
+                trial_id=cast(str, record["trial_id"]),
+                task_id=task.id,
+                suite=task.suite,
+                area=task.area,
+                harness=harness_name,
+                harness_version=harness_version,
+                model=model,
+                repeat=repeat_number,
+            ) as span:
+                record["trace_id"] = telemetry.trace_id(span)
+                span.set_attribute("garden.eval.passed", False)
+                span.set_attribute("garden.eval.outcome", outcome)
+                span.set_attribute("garden.eval.failure_reason", reason)
+                telemetry.record_trial(record)
         cell_records.append([records[repeat_number] for repeat_number in range(1, repeat + 1)])
 
     records = [record for group in cell_records for record in group]
@@ -374,7 +391,7 @@ def run_model_trials(
                 "task_id": task.id,
                 "check_task": bool(task_cells)
                 and all(
-                    cell["completed_trials"] == repeat and cell["pass_rate"] == 0.0
+                    cell["graded_trials"] == repeat and cell["pass_rate"] == 0.0
                     for cell in task_cells
                 ),
             }
@@ -393,6 +410,7 @@ def run_model_trials(
         "tasks": [task.id for task in tasks],
         "embedder": embedder,
         "passed": all(cell["pass_k"] is True for cell in summaries),
+        "stopped": stop_reason,
         "task_status": task_status,
         "cells": summaries,
         "trials": records,
@@ -417,31 +435,46 @@ def print_model_summary(summary: dict[str, object], path: Path) -> None:
         "Pass rate       Pass^k  Calls  Tokens  Seconds"
     )
     cells = summary.get("cells")
-    if isinstance(cells, list):
-        for cell_value in cast(list[object], cells):
-            cell = _object(cell_value)
-            if cell is None:
-                continue
-            task_id = str(cell.get("task_id", ""))
-            model = str(cell.get("model", ""))
-            harness = harness_of(cell)
-            completed_value = cell.get("completed_trials")
-            completed = completed_value if isinstance(completed_value, int) else 0
-            passed_value = cell.get("pass_count")
-            passed = passed_value if isinstance(passed_value, int) else 0
-            rate_value = _number(cell.get("pass_rate"))
-            rate = round(rate_value * 100) if rate_value is not None else 0
-            pass_rate = f"{passed}/{completed} ({rate}%)"
-            pass_k = "yes" if cell.get("pass_k") is True else "no"
-            calls = cell.get("median_tool_calls")
-            tokens = cell.get("median_tokens")
-            seconds = cell.get("median_duration_seconds")
-            print(
-                f"{task_id:<20} {harness:<8} {model:<21} {pass_rate:<15} {pass_k:<7} "
-                f"{calls if calls is not None else '-'!s:>5} "
-                f"{tokens if tokens is not None else '-'!s:>7} "
-                f"{seconds if seconds is not None else '-'!s:>8}"
-            )
+    for cell_value in cast(list[object], cells) if isinstance(cells, list) else []:
+        cell = _object(cell_value)
+        if cell is None:
+            continue
+        task_id = str(cell.get("task_id", ""))
+        model = str(cell.get("model", ""))
+        harness = harness_of(cell)
+        graded_value = cell.get("graded_trials", cell.get("completed_trials"))
+        graded = graded_value if isinstance(graded_value, int) else 0
+        passed_value = cell.get("pass_count")
+        passed = passed_value if isinstance(passed_value, int) else 0
+        rate = _number(cell.get("pass_rate"))
+        pass_rate = (
+            f"{passed}/{graded} ({round(rate * 100)}%)" if graded and rate is not None else "-"
+        )
+        pass_k = "yes" if cell.get("pass_k") is True else "no"
+        calls, tokens, seconds = (
+            "unknown" if cell.get(name) is None else str(cell.get(name))
+            for name in ("median_tool_calls", "median_tokens", "median_duration_seconds")
+        )
+        print(
+            f"{task_id:<20} {harness:<8} {model:<21} {pass_rate:<15} {pass_k:<7} "
+            f"{calls:>5} {tokens:>7} {seconds:>8}"
+        )
+        outcomes = _object(cell.get("outcomes"))
+        if outcomes is not None:
+            counts = ", ".join(f"{count} {name}" for name, count in outcomes.items() if count)
+            print(f"  outcomes: {counts}")
+    trials = summary.get("trials")
+    reasons = dict.fromkeys(
+        str(trial.get("failure_reason"))
+        for value in (cast(list[object], trials) if isinstance(trials, list) else [])
+        if (trial := _object(value)) is not None
+        and trial.get("aborted") is not True
+        and outcome_of(trial) == INFRASTRUCTURE_ERROR
+    )
+    for reason in reasons:
+        print(f"Infrastructure error (not counted in pass rates): {reason}")
+    if summary.get("stopped") is not None:
+        print(f"The run stopped early: {summary['stopped']}")
     task_status = summary.get("task_status")
     if isinstance(task_status, list):
         for status_value in cast(list[object], task_status):
@@ -784,13 +817,10 @@ def run_model_trial(
     db_created = False
     db_kept = False
     answer = ""
-    exit_code: int | None = None
-    tool_calls = 0
-    tokens = 0
+    result: HarnessRun | None = None
+    harness_errors: tuple[HarnessError, ...] = ()
     gateway_tokens: int | None = None
     gateway_usage_error: str | None = None
-    findings: list[dict[str, object]] = []
-    budget_exceeded: str | None = None
     error: str | None = None
     graders: list[GraderResult] = []
     artifacts: list[dict[str, object]] = []
@@ -878,11 +908,7 @@ def run_model_trial(
                 if companion is not None:
                     companion.join(timeout=2)
             answer = result.final_answer
-            exit_code = result.exit_code
-            tool_calls = result.tool_calls
-            tokens = result.tokens
-            findings = result.findings
-            budget_exceeded = result.budget_exceeded
+            harness_errors = tuple(harness.explain(found, model) for found in result.errors)
             if result.stderr:
                 with log_path.open("a", encoding="utf-8") as log:
                     log.write(f"{harness.name} stderr:\n")
@@ -915,12 +941,17 @@ def run_model_trial(
             if error is None:
                 error = f"Trial API cleanup failed: {failure}"
 
-        passed = (
-            error is None
-            and budget_exceeded is None
-            and exit_code == 0
-            and runner.trial_passed(graders)
+        grader_failures = [found.reason for found in graders if found.verdict != "pass"]
+        if not grader_failures and not runner.trial_passed(graders):
+            grader_failures = ["No grader passed the trial."]
+        outcome, failure_reason = judge_trial(
+            setup_error=error,
+            harness=harness.name,
+            run=result,
+            errors=harness_errors,
+            grader_failures=grader_failures,
         )
+        passed = outcome == PASSED
         if db_created and keep_failed and not passed:
             db_kept = True
         elif db_created:
@@ -929,26 +960,16 @@ def run_model_trial(
             except Exception as failure:
                 if error is None:
                     error = f"Trial database cleanup failed: {failure}"
+                outcome, failure_reason = INFRASTRUCTURE_ERROR, error
                 passed = False
         _redact_log(log_path, harness.secrets)
 
-    grader_failures = [result.reason for result in graders if result.verdict != "pass"]
-    if budget_exceeded is not None:
-        failure_reason = f"budget_exceeded:{budget_exceeded}"
-    elif error is not None:
-        failure_reason = error
-    elif exit_code != 0:
-        failure_reason = f"{harness.name} exited with code {exit_code}."
-    elif grader_failures:
-        failure_reason = " ".join(grader_failures)
-    else:
-        failure_reason = None
-    passed = (
-        error is None
-        and budget_exceeded is None
-        and exit_code == 0
-        and runner.trial_passed(graders)
-    )
+    stream_path: str | None = None
+    if not passed and result is not None:
+        stream_file = output / "streams" / f"{db_tag}-{db_suffix}-{repeat}.jsonl"
+        stream_file.parent.mkdir(parents=True, exist_ok=True)
+        stream_file.write_text(result.stream, encoding="utf-8")
+        stream_path = str(stream_file)
     return {
         "run_id": run_id,
         "trial_id": trial_id,
@@ -959,21 +980,24 @@ def run_model_trial(
         "model": model,
         "repeat": repeat,
         "passed": passed,
+        "outcome": outcome,
+        "stops_run": any(found.stops_run for found in harness_errors),
         "failure_reason": failure_reason,
         "error": error,
         "graders": [
             {"grader": result.grader, "verdict": result.verdict, "reason": result.reason}
             for result in graders
         ],
-        "findings": findings,
-        "tool_calls": tool_calls,
-        "tokens": tokens,
+        "findings": [] if result is None else result.findings,
+        "tool_calls": 0 if result is None else result.tool_calls,
+        "tokens": None if result is None else result.tokens,
         "gateway_tokens": gateway_tokens,
         "gateway_usage_error": gateway_usage_error,
         "duration_seconds": round(time.monotonic() - started, 3),
-        "harness_exit_code": exit_code,
+        "harness_exit_code": None if result is None else result.exit_code,
         "final_answer": answer,
-        "budget_exceeded": budget_exceeded,
+        "stream_path": stream_path,
+        "budget_exceeded": None if result is None else result.budget_exceeded,
         "aborted": False,
         "trace_id": None,
         "embedder": embedder,

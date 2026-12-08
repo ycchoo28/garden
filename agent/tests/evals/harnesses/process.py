@@ -5,13 +5,14 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import signal
 import subprocess
 import threading
 import time
 from collections import Counter
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
@@ -34,7 +35,8 @@ class HarnessRun:
     final_answer: str
     exit_code: int
     tool_calls: int
-    tokens: int
+    # None when the harness reported no usage at all: unknown, not zero.
+    tokens: int | None
     duration_seconds: float
     findings: list[dict[str, object]]
     budget_exceeded: str | None
@@ -42,6 +44,9 @@ class HarnessRun:
     stderr: str
     mcp_servers: tuple[str, ...] | None
     errors: tuple[HarnessError, ...]
+    # False when the stream held no final answer, so nothing says how the turn ended.
+    answered: bool
+    stream: str
 
 
 def _is_garden_tool(name: str) -> bool:
@@ -64,8 +69,9 @@ class _Collector:
         self.budget_tool_calls = budget_tool_calls
         self.budget_tokens = budget_tokens
         self.tool_calls = 0
-        self.tokens = 0
+        self.tokens: int | None = None
         self.final_answer = ""
+        self.answered = False
         self.findings: list[dict[str, object]] = []
         self.budget_exceeded: str | None = None
         self.mcp_servers: tuple[str, ...] | None = None
@@ -80,11 +86,12 @@ class _Collector:
                 case ToolCall():
                     self._add_tool_call(event)
                 case TokenUsage():
-                    self.tokens += event.tokens
+                    self.tokens = (self.tokens or 0) + event.tokens
                     if self.tokens >= self.budget_tokens:
                         self.budget_exceeded = "tokens"
                 case FinalAnswer():
                     self.final_answer = event.text
+                    self.answered = True
                 case McpServers():
                     self.mcp_servers = event.names
                 case HarnessError():
@@ -115,13 +122,22 @@ class _Collector:
             self.budget_exceeded = "tool_calls"
 
 
+# Shapes of credentials the run does not know the value of.
+_CREDENTIAL_SHAPES = re.compile(
+    r"(?<=Bearer )[A-Za-z0-9._~+/=-]{8,}"
+    r"|\bsk-[A-Za-z0-9_-]{8,}"
+    r"|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+"
+)
+
+
 def redact(value: object, secrets: tuple[str, ...]) -> object:
-    """Remove every secret from a string, or from every string inside a JSON value."""
+    """Remove every credential from a string, or from every string inside a JSON value."""
     if isinstance(value, str):
         for secret in secrets:
             if secret:
                 value = value.replace(secret, "[REDACTED]")
-        return value
+                value = value.replace(json.dumps(secret)[1:-1], "[REDACTED]")
+        return _CREDENTIAL_SHAPES.sub("[REDACTED]", value)
     if isinstance(value, list):
         return [redact(item, secrets) for item in cast(list[object], value)]
     if isinstance(value, dict):
@@ -170,9 +186,11 @@ def run_harness(
     stdout = process.stdout
     stderr_stream = process.stderr
     stderr_lines: list[str] = []
+    stdout_lines: list[str] = []
 
     def read_events() -> None:
         for line in stdout:
+            stdout_lines.append(line)
             for event in launch.parse(line):
                 collector.add(event)
 
@@ -222,7 +240,9 @@ def run_harness(
         stderr=str(redact("".join(stderr_lines), launch.secrets)),
         mcp_servers=collector.mcp_servers,
         errors=tuple(
-            HarnessError(str(redact(error.message, launch.secrets)), error.infrastructure)
+            replace(error, message=str(redact(error.message, launch.secrets)))
             for error in collector.errors
         ),
+        answered=collector.answered,
+        stream=str(redact("".join(stdout_lines), launch.secrets)),
     )

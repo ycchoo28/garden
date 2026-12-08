@@ -45,6 +45,8 @@ class HarnessError:
 
     message: str
     infrastructure: bool
+    # A login failure or an exhausted quota: no later trial can succeed either.
+    stops_run: bool = False
 
 
 HarnessEvent = ToolCall | TokenUsage | FinalAnswer | McpServers | HarnessError
@@ -101,6 +103,10 @@ class Harness(Protocol):
 
     def prepare(self, setup: TrialSetup) -> Launch:
         """Write the trial's configuration and return how to run it."""
+        ...
+
+    def explain(self, error: HarnessError, model: str) -> HarnessError:
+        """A closer look at an error after the trial, where the stream alone cannot tell."""
         ...
 
     def gateway_tokens(self, api_url: str, acting_token: str) -> int | None:

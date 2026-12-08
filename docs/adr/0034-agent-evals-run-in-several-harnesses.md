@@ -19,6 +19,9 @@ To measure those, the same tasks, trial worlds and graders must run in each of t
 - **dsh keeps its gateway.** Routing models through Garden's model gateway is part of the dsh adapter, not of the runner.
   Other harnesses call their own provider with their own login, so the gateway does not count their tokens.
 
+- **Outcome kinds.** A trial is `passed`, `failed`, `budget_exceeded` or `infrastructure_error`.
+  Only the first three are verdicts on the agent: infrastructure errors are left out of pass rates, a cell missing a verdict never passes pass^k, and a login failure or exhausted quota stops the run.
+
 ## Consequences
 
 - Adding a harness is one module and one registry entry.

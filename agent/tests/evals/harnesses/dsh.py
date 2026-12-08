@@ -7,9 +7,12 @@ import re
 import shlex
 import shutil
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import cast
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
 
 import yaml
 
@@ -19,6 +22,7 @@ from garden.trace_contract import GARDEN_EVAL_TRACEPARENT_ENV
 from tests.evals import runner
 from tests.evals.harnesses.base import (
     FinalAnswer,
+    HarnessError,
     HarnessEvent,
     Launch,
     TokenUsage,
@@ -75,7 +79,10 @@ def _token_total(value: object) -> int | None:
     if usage is None:
         return None
     total = usage.get("totalTokens")
-    if isinstance(total, int) and not isinstance(total, bool) and total >= 0:
+    # dsh writes zeros when a request reported nothing, and every real request uses tokens.
+    if total == 0:
+        return None
+    if isinstance(total, int) and not isinstance(total, bool) and total > 0:
         return total
     input_tokens = usage.get("inputTokens")
     output_tokens = usage.get("outputTokens")
@@ -91,24 +98,74 @@ def _token_total(value: object) -> int | None:
     return None
 
 
-def parse_line(line: str) -> list[HarnessEvent]:
-    """Read one line of `dsh --json` output."""
-    try:
-        event = _object(cast(object, json.loads(line)))
-    except json.JSONDecodeError:
+# dsh's codes for a failed model request (dsh-llm and dsh-llm-pi-ai). Any other code, such as
+# CONTEXT_WINDOW_EXCEEDED, can come from what the agent did.
+_LOGIN_CODES = frozenset({"AUTH", "MISSING_CREDENTIAL", "INVALID_CREDENTIAL"})
+_QUOTA_CODES = frozenset({"QUOTA", "ACCOUNT_QUOTA"})
+_PROVIDER_CODES = frozenset({"RATE_LIMIT", "SERVER", "STREAM_CLOSED", "TIMEOUT", "TRANSPORT"})
+_INFRASTRUCTURE_CODES = _PROVIDER_CODES | {"INVALID_CONFIG", "NO_ADAPTER", "UNKNOWN_MODEL"}
+_QUOTA_REASON = re.compile(
+    r"insufficient[ _-]+(quota|balance|credit|funds)|exceeded your current quota"
+    r"|(quota|usage limit|credit balance)[ \w]{0,20}(exceeded|exhausted|reached|too low)",
+    re.IGNORECASE,
+)
+
+
+def request_error(code: str, message: str) -> HarnessError:
+    """Classify the failed model request that ended a dsh turn."""
+    detail = f"{code}: {message}"
+    if code in _LOGIN_CODES:
+        return HarnessError(f"login failed: {detail}", infrastructure=True, stops_run=True)
+    if code in _QUOTA_CODES:
+        return HarnessError(f"quota exhausted: {detail}", infrastructure=True, stops_run=True)
+    return HarnessError(detail, infrastructure=code in _INFRASTRUCTURE_CODES)
+
+
+class DshEvents:
+    """Read the lines of `dsh --json` output for one trial.
+
+    A failed model request ends its turn with an error reason, and dsh still writes a `final` event.
+    A later turn can succeed, so the error counts only once the run is final.
+    """
+
+    def __init__(self) -> None:
+        self._turn_error: dict[str, object] | None = None
+
+    def __call__(self, line: str) -> list[HarnessEvent]:
+        try:
+            event = _object(cast(object, json.loads(line)))
+        except json.JSONDecodeError:
+            return []
+        if event is None:
+            return []
+        kind = event.get("type")
+        if kind == "tool_call":
+            name = event.get("tool")
+            return [ToolCall(name if isinstance(name, str) else "unknown", event.get("input"))]
+        if kind == "status" and event.get("phase") == "step_end":
+            tokens = _token_total(event.get("usage"))
+            return [] if tokens is None else [TokenUsage(tokens)]
+        if kind == "status" and event.get("phase") == "turn_end":
+            reason = _object(event.get("reason")) or {}
+            failed = reason.get("kind") == "error"
+            self._turn_error = (_object(reason.get("error")) or {}) if failed else None
+            return []
+        if kind == "final":
+            events: list[HarnessEvent] = []
+            if self._turn_error is not None:
+                events.append(
+                    request_error(
+                        str(self._turn_error.get("code") or "UNKNOWN"),
+                        str(self._turn_error.get("message") or "no message"),
+                    )
+                )
+            answer = event.get("text")
+            if isinstance(answer, str):
+                events.append(FinalAnswer(answer))
+            return events
+        if kind == "error":
+            return [HarnessError(str(event.get("message") or "dsh failed"), infrastructure=True)]
         return []
-    if event is None:
-        return []
-    if event.get("type") == "tool_call":
-        name = event.get("tool")
-        return [ToolCall(name if isinstance(name, str) else "unknown", event.get("input"))]
-    if event.get("type") == "status" and event.get("phase") == "step_end":
-        tokens = _token_total(event.get("usage"))
-        return [] if tokens is None else [TokenUsage(tokens)]
-    if event.get("type") == "final":
-        answer = event.get("text")
-        return [FinalAnswer(answer)] if isinstance(answer, str) else []
-    return []
 
 
 def installed_dsh_entry(environ: dict[str, str]) -> Path | None:
@@ -287,9 +344,54 @@ class DshHarness:
         return Launch(
             command=[node, str(entry), "--profile", "headless", "--json", setup.task.prompt],
             env=child_env,
-            parse=parse_line,
+            parse=self.launch_parser(),
             secrets=self.secrets,
         )
+
+    def launch_parser(self) -> DshEvents:
+        return DshEvents()
+
+    def explain(self, error: HarnessError, model: str) -> HarnessError:
+        """Ask the upstream why it refused.
+
+        The model gateway answers 502 for every upstream refusal and keeps no reason, so a bad key
+        or an empty quota looks like an outage from inside the trial. One tiny request to the
+        upstream tells them apart.
+        """
+        if not error.infrastructure or error.stops_run or not self.gateway_url:
+            return error
+        if error.message.partition(":")[0] not in _PROVIDER_CODES:
+            return error
+        headers = {"Content-Type": "application/json"}
+        if self.upstream_key:
+            headers["Authorization"] = f"Bearer {self.upstream_key}"
+        body = {"model": model, "max_tokens": 1, "messages": [{"role": "user", "content": "OK?"}]}
+        request = Request(
+            f"{self.gateway_url}/chat/completions",
+            data=json.dumps(body).encode(),
+            headers=headers,
+        )
+        try:
+            with urlopen(request, timeout=30):
+                return error
+        except HTTPError as refusal:
+            status = refusal.code
+            reason = refusal.read(2000).decode("utf-8", errors="replace")
+        except (URLError, TimeoutError, OSError):
+            return error
+        if status in (401, 403):
+            return HarnessError(
+                f"login failed: the eval upstream refused GARDEN_EVAL_UPSTREAM_KEY (HTTP {status})",
+                infrastructure=True,
+                stops_run=True,
+            )
+        if status == 402 or _QUOTA_REASON.search(reason):
+            return HarnessError(
+                f"quota exhausted: the eval upstream answered HTTP {status}",
+                infrastructure=True,
+                stops_run=True,
+            )
+        return replace(error, message=f"{error.message} (the eval upstream answered HTTP {status})")
 
     def gateway_tokens(self, api_url: str, acting_token: str) -> int | None:
         return runner.gateway_usage_total(api_url, acting_token)

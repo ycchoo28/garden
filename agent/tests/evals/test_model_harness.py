@@ -27,7 +27,7 @@ def run_dsh(
 ) -> HarnessRun:
     """Run a stand-in for dsh through the shared runner with dsh's event parser."""
     return run_harness(
-        Launch(command, env, dsh.parse_line, (upstream_key,)),
+        Launch(command, env, dsh.DshEvents(), (upstream_key,)),
         cwd=cwd,
         budget_tool_calls=budget_tool_calls,
         budget_seconds=budget_seconds,
