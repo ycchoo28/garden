@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from garden.engine.paging import paged_rule, paging_line
 from garden.shared import as_list, as_object, as_text, is_list, is_object
 
 HTTP_METHODS = ("get", "post", "put", "patch", "delete")
@@ -49,6 +50,8 @@ class Tool:
     body_schema: dict[str, Any] | None = None
     body_required: bool = False
     form_fields: tuple[FormField, ...] = ()
+    # The declaration of a paged list, when the tool returns one page of it.
+    paging: dict[str, Any] | None = None
 
     @property
     def name(self) -> str:
@@ -148,11 +151,15 @@ def _tool_for(
             query_params.append(param)
     body_schema, body_required = _body(openapi, operation)
     form_fields = _form_fields(openapi, operation)
+    summary = as_text(operation.get("description") or operation.get("summary"), op_id)
+    paging = paged_rule(operation)
+    if paging is not None:
+        summary = f"{summary} {paging_line(paging)}"
     return Tool(
         op_id=op_id,
         method=method,
         path=path,
-        summary=as_text(operation.get("description") or operation.get("summary"), op_id),
+        summary=summary,
         permission=permission,
         critical=agent.get("confirm") is True,
         path_params=tuple(path_params),
@@ -160,6 +167,7 @@ def _tool_for(
         body_schema=body_schema,
         body_required=body_required,
         form_fields=form_fields,
+        paging=paging,
     )
 
 
