@@ -134,8 +134,9 @@ class NativeHarness(ABC):
     # The installed command.
     program: str
     efforts: tuple[str, ...] = ()
-    # The model `agent-eval-login` tests a new login with, unless told another.
+    # The model and effort `agent-eval-login` tests a new login with, unless told another.
     test_model: str | None = None
+    test_effort: str | None = None
     # Built-in web tools are always off in a native trial.
     disables_web_tools = True
     default_jobs = 1
@@ -152,6 +153,8 @@ class NativeHarness(ABC):
         self.effort = effort
         self.logins = LoginStore.from_environment(environ)
         self._relay: str | None = None
+        # The login of the turn being built, for an adapter whose config depends on its kind.
+        self.login_in_use: Login | None = None
 
     @abstractmethod
     def check_model(self, model: str) -> None:
@@ -163,6 +166,43 @@ class NativeHarness(ABC):
     @abstractmethod
     def create_login(self, *, api_key: bool) -> Login:
         """Run the harness's own login flow, apart from the everyday one."""
+
+    def run_login(self, args: list[str], *, env: dict[str, str], keep: str | None = None) -> str:
+        """Run the CLI's own sign-in on the developer's terminal, in the sandbox.
+
+        The home is new and empty, and neither the everyday login nor a keyring can be reached.
+        Returns the content of the file `keep` names, relative to that home.
+        """
+        program = self._program()
+        if program is None:
+            raise StepFailed(f"{self.program} is not installed.")
+        command, readable = program_paths(program, self.environ)
+        with tempfile.TemporaryDirectory(
+            prefix="garden-eval-login-", dir=self.trial_parent
+        ) as folder:
+            home = Path(folder)
+            for name, value in env.items():
+                if value.startswith("~/"):
+                    env = {**env, name: str(home / value[2:])}
+                    Path(env[name]).mkdir(parents=True, exist_ok=True)
+            subprocess.run(
+                sandbox_command([*command, *args], writable=[home], readable=readable, cwd=home),
+                env={
+                    **base_environment(self.environ),
+                    **env,
+                    "HOME": folder,
+                    "PATH": "/usr/local/bin:/usr/bin:/bin",
+                },
+                check=False,
+            )
+            if keep is None:
+                return ""
+            try:
+                return (home / keep).read_text(encoding="utf-8")
+            except OSError as error:
+                raise StepFailed(
+                    f"{self.program} stored no login file, so nothing was saved."
+                ) from error
 
     @property
     def secrets(self) -> tuple[str, ...]:
@@ -341,6 +381,7 @@ class NativeHarness(ABC):
         program = self._program()
         if program is None:
             raise StepFailed(f"{self.program} is not installed.")
+        self.login_in_use = login
         turn = self.turn(spec)
         for relative, content in turn.files.items():
             write_private(spec.home / relative, content)

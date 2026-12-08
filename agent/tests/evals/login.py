@@ -37,7 +37,12 @@ def main(argv: list[str] | None = None) -> int:
             raise StepFailed("\n".join(missing))
         candidate = harness.create_login(api_key=args.api_key)
         print(f"Testing the login with {model}...")
-        run, login = harness.ask(model=model, prompt="Reply with the word OK.", login=candidate)
+        run, login = harness.ask(
+            model=model,
+            prompt="Reply with the word OK.",
+            effort=harness.test_effort,
+            login=candidate,
+        )
         problem = failed_turn(run)
         if problem is not None:
             raise StepFailed(f"The login does not work, so nothing was saved: {problem.message}")

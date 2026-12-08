@@ -12,9 +12,6 @@ from __future__ import annotations
 
 import json
 import re
-import subprocess
-import tempfile
-from pathlib import Path
 from typing import cast
 
 from tests.evals.harnesses.base import (
@@ -25,7 +22,6 @@ from tests.evals.harnesses.base import (
     TokenUsage,
     ToolCall,
 )
-from tests.evals.harnesses.environment import base_environment
 from tests.evals.harnesses.logins import Login
 from tests.evals.harnesses.native import (
     MCP_SERVER,
@@ -232,30 +228,9 @@ class CodexHarness(NativeHarness):
     def create_login(self, *, api_key: bool) -> Login:
         if api_key:
             return Login(env={_API_KEY_ENV: paste_secret("Paste the OpenAI API key")})
-        program = self._program()
-        if program is None:
-            raise StepFailed("codex is not installed.")
-        with tempfile.TemporaryDirectory(
-            prefix="garden-eval-login-", dir=self.trial_parent
-        ) as folder:
-            config_home = Path(folder) / ".codex"
-            config_home.mkdir(mode=0o700)
-            subprocess.run(
-                [
-                    str(program),
-                    "login",
-                    "--device-auth",
-                    '--config=cli_auth_credentials_store="file"',
-                ],
-                env={
-                    **base_environment(self.environ),
-                    "HOME": folder,
-                    "CODEX_HOME": str(config_home),
-                },
-                check=False,
-            )
-            try:
-                auth = (Path(folder) / _AUTH_FILE).read_text(encoding="utf-8")
-            except OSError as error:
-                raise StepFailed("Codex saved no credential file, so nothing was kept.") from error
+        auth = self.run_login(
+            ["login", "--device-auth", '--config=cli_auth_credentials_store="file"'],
+            env={"CODEX_HOME": "~/.codex"},
+            keep=_AUTH_FILE,
+        )
         return Login(files={_AUTH_FILE: auth})

@@ -13,8 +13,6 @@ from __future__ import annotations
 
 import json
 import re
-import subprocess
-import tempfile
 from typing import cast
 
 from tests.evals.harnesses.base import (
@@ -26,7 +24,6 @@ from tests.evals.harnesses.base import (
     TokenUsage,
     ToolCall,
 )
-from tests.evals.harnesses.environment import base_environment
 from tests.evals.harnesses.logins import Login
 from tests.evals.harnesses.native import (
     MCP_SERVER,
@@ -204,19 +201,7 @@ class ClaudeHarness(NativeHarness):
     def create_login(self, *, api_key: bool) -> Login:
         if api_key:
             return Login(env={"ANTHROPIC_API_KEY": paste_secret("Paste the Anthropic API key")})
-        program = self._program()
-        if program is None:
-            raise StepFailed("claude is not installed.")
-        with tempfile.TemporaryDirectory(prefix="garden-eval-login-") as home:
-            subprocess.run(
-                [str(program), "setup-token"],
-                env={
-                    **base_environment(self.environ),
-                    "HOME": home,
-                    "CLAUDE_CONFIG_DIR": f"{home}/claude",
-                },
-                check=False,
-            )
+        self.run_login(["setup-token"], env={"CLAUDE_CONFIG_DIR": "~/claude"})
         token = paste_secret("Paste the token that `claude setup-token` printed")
         if not token.startswith("sk-ant-oat"):
             raise StepFailed("That is not a setup token: it should start with sk-ant-oat.")

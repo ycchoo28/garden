@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from tests.evals.harnesses.agy import AgyHarness
 from tests.evals.harnesses.base import Harness
 from tests.evals.harnesses.claude import ClaudeHarness
 from tests.evals.harnesses.codex import CodexHarness
@@ -19,6 +20,7 @@ DEFAULT_HARNESS = DshHarness.name
 LOGIN_HARNESSES: dict[str, type[NativeHarness]] = {
     ClaudeHarness.name: ClaudeHarness,
     CodexHarness.name: CodexHarness,
+    AgyHarness.name: AgyHarness,
 }
 
 

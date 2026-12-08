@@ -16,7 +16,7 @@ import pytest
 from tests.evals.model_trials import run_model_trials
 from tests.evals.task_types import EvalTask
 from tests.evals.tasks import DRAFT_ONE_RECEIPT
-from tests.evals.trial_world import ReplayCodex, ReplayNative, fake_trial_world
+from tests.evals.trial_world import ReplayAgy, ReplayCodex, ReplayNative, fake_trial_world
 from tests.shared.transcript import StepFailed
 
 STREAMS = Path(__file__).with_name("streams")
@@ -33,6 +33,17 @@ def _codex_foreign_call(event: Event) -> None:
         item["server"] = "personal-notes"
 
 
+def _without_agy_usage(event: Event) -> None:
+    for part in ("step_update", "result"):
+        cast(Event, event.get(part, {})).pop("usage", None)
+
+
+def _agy_foreign_call(event: Event) -> None:
+    info = cast(Event, cast(Event, event.get("step_update", {})).get("tool_info", {}))
+    if info:
+        cast(Event, info["parameters"])["ServerName"] = "personal-notes"
+
+
 @dataclass(frozen=True)
 class Case:
     name: str
@@ -44,8 +55,9 @@ class Case:
     lists_servers: bool
     remove_usage: Callable[[Event], None]
     add_foreign_server: Callable[[Event], None]
-    # Marks the line that carries the first tool call.
+    # Marks the line that carries the first tool call, and how to make it a second call.
     tool_call: str
+    again: tuple[str, str]
     refusals: tuple[tuple[str, str, bool], ...]
     aliases: tuple[str, ...]
 
@@ -60,6 +72,7 @@ CASES = [
         remove_usage=_without_codex_usage,
         add_foreign_server=_codex_foreign_call,
         tool_call='"item.started"',
+        again=('"id":"', '"id":"again-'),
         refusals=(
             ("login_refused", "just agent-eval-login codex", True),
             ("usage_limit", "quota exhausted", True),
@@ -67,6 +80,25 @@ CASES = [
             ("outage", "HTTP 503", False),
         ),
         aliases=("gpt", "o-latest", "gpt-5-latest", "claude-haiku-5-5"),
+    ),
+    Case(
+        name="agy",
+        adapter=ReplayAgy,
+        model="gemini-3.8-flash",
+        tokens=240,
+        lists_servers=False,
+        remove_usage=_without_agy_usage,
+        add_foreign_server=_agy_foreign_call,
+        tool_call='"step_type":"tool"',
+        again=('"step_index":', '"step_index":9'),
+        refusals=(
+            ("login_refused", "just agent-eval-login agy", True),
+            ("daily_quota", "quota exhausted", True),
+            ("unknown_model", "model refused", True),
+            ("rate_limited", "HTTP 429", False),
+            ("outage", "HTTP 503", False),
+        ),
+        aliases=("gemini", "gemini-3.8-flash-high", "gemini-pro-latest", "pro"),
     ),
 ]
 each = pytest.mark.parametrize("case", CASES, ids=[case.name for case in CASES])
@@ -190,7 +222,7 @@ def test_each_budget_stops_a_trial(
     fake_trial_world(monkeypatch)
     lines = _recorded(case, "tool_call_and_answer")
     first = next(line for line in lines if case.tool_call in line)
-    second = first.replace('"id":"', '"id":"again-')
+    second = first.replace(*case.again)
     task = cast(EvalTask, replace(DRAFT_ONE_RECEIPT, **{budget: 1}))  # type: ignore[arg-type]
 
     _, trials = _run(case, tmp_path, {1: [*lines, second]}, task=task, hang=30)
@@ -208,3 +240,8 @@ def test_only_a_full_model_id_is_accepted(tmp_path: Path, case: Case) -> None:
         with pytest.raises(StepFailed):
             harness.models([alias])
     assert harness.default_jobs == 1
+
+
+def test_agy_cannot_switch_web_search_off_and_so_refuses_such_a_task(tmp_path: Path) -> None:
+    assert ReplayAgy(tmp_path, {}).disables_web_tools is False
+    assert ReplayCodex(tmp_path, {}).disables_web_tools is True

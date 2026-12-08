@@ -18,6 +18,7 @@ import pytest
 
 from tests.evals import model_trials
 from tests.evals.grading import GraderResult
+from tests.evals.harnesses.agy import AgyHarness
 from tests.evals.harnesses.base import HarnessEvent, Launch, TrialSetup
 from tests.evals.harnesses.claude import ClaudeHarness
 from tests.evals.harnesses.codex import CodexHarness
@@ -195,4 +196,8 @@ class ReplayClaude(ReplayNative, ClaudeHarness):
 
 
 class ReplayCodex(ReplayNative, CodexHarness):
+    pass
+
+
+class ReplayAgy(ReplayNative, AgyHarness):
     pass

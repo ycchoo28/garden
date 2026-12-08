@@ -17,3 +17,9 @@ Session ids and paths are replaced.
 | `codex/rate_limited.jsonl` | Codex 0.172.0 | The same, answered 429. |
 | `codex/usage_limit.jsonl` | Codex 0.172.0 | The same, answered 429 with `usage_limit_reached`. |
 | `codex/outage.jsonl` | Codex 0.172.0 | The same, answered 503. |
+| `agy/tool_call_and_answer.jsonl` | agy 1.5.26, `--output-format=stream-json` | A sandboxed trial against a scripted Gemini API: one Garden tool call, then an answer. |
+| `agy/login_refused.jsonl` | agy 1.5.26 | A question with no tools; the scripted API refused the key. |
+| `agy/rate_limited.jsonl` | agy 1.5.26 | The same, answered 429. |
+| `agy/daily_quota.jsonl` | agy 1.5.26 | The same, answered 429 with a daily quota message. |
+| `agy/outage.jsonl` | agy 1.5.26 | The same, answered 503. |
+| `agy/unknown_model.jsonl` | agy 1.5.26 | A model name the command line does not know. |

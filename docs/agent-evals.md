@@ -48,6 +48,7 @@ Records written before harnesses were recorded are dsh runs, and their `dsh_exit
 | `dsh` (default) | dsh | `GARDEN_EVAL_MODELS`, through Garden's model gateway | any |
 | `claude` | Claude Code | `--model` with a full ID, with its own eval login | Linux and WSL |
 | `codex` | Codex | `--model` with a full ID, with its own eval login | Linux and WSL |
+| `agy` | Antigravity CLI | `--model` with a full ID, with its own eval login | Linux and WSL |
 
 `dsh` is Garden's own agent path.
 The others are native harnesses: each calls its provider itself, with its own login and models, and reaches Garden only through `garden mcp`.
@@ -64,6 +65,8 @@ just agent-eval-login claude            # a subscription, through `claude setup-
 just agent-eval-login claude --api-key  # or an Anthropic API key
 just agent-eval-login codex             # sign in with a device code
 just agent-eval-login codex --api-key   # or an OpenAI API key
+just agent-eval-login agy               # sign in with Google (not verified with an account yet)
+just agent-eval-login agy --api-key     # or a Gemini API key
 ```
 
 The command asks one short question with the new login and saves it only if that works.
@@ -86,7 +89,7 @@ A trial must not pick up your instructions, skills, memory, MCP servers or keys.
 - **Before launch.** The run refuses a trial where an instruction or skill file is discoverable, or where a generated home holds a file the adapter did not write.
 - **MCP servers.** The harness must load Garden's server and nothing else.
   A trial that loads anything else is stopped as an infrastructure error, and the record's `mcp_verified` says whether the harness listed its servers.
-- **Web tools** are always off in a native trial.
+- **Web tools** are off in a native trial, except for agy's `search_web`, which it cannot switch off.
   The shell and file tools stay, inside the sandbox, and using any tool that is not Garden's is recorded as a finding.
 
 ## The judge
@@ -122,7 +125,7 @@ A judge that cannot be reached is an infrastructure error, and a judge that answ
 
 A task may set `web_tools_off`.
 The dsh harness then runs without its `web_fetch` and `web_search` tools; its shell tool is not affected.
-Native harnesses never have web tools.
+Claude Code and Codex trials never have web tools; agy cannot switch its search off, so it refuses such a task.
 A harness that cannot switch web tools off refuses the task before the first trial.
 
 ## Reading results
@@ -168,6 +171,29 @@ It runs one job at a time, because it replaces its refresh token and the old one
 ```bash
 just agent-eval-login codex
 GARDEN_EVAL_JUDGE=claude just agent-eval --harness codex --model gpt-6-luna --effort medium \
+  --repeat 1 --task draft-one-receipt --task withdraw-claim-approved \
+  --task withdraw-claim-denied --task knowledge-hotel-limit
+```
+
+## The agy harness
+
+`agy --print --output-format=stream-json` with a trial `HOME`, where its settings and MCP config are generated at their fixed places.
+It is told to keep its login in a file, never in the desktop keyring, and to retry a refused request only twice.
+It runs one job at a time.
+agy writes its own bundled skills into the trial home when it starts; they are part of the command line, not yours.
+
+- **Model and effort** are passed apart: `--model gemini-3.8-flash --effort medium`, not `gemini-3.8-flash-medium`. agy refuses a model it does not know, and the run stops.
+- **Tokens** are input, cache reads and output, reported after each model response, so the token budget can act during a turn.
+- **Cost** is not reported.
+- **MCP servers** are not listed, so `mcp_verified` is false. An answer from any other server ends the trial as an infrastructure error.
+- **Web:** `search_web` cannot be switched off. A search is recorded as a non-Garden tool finding.
+
+The Google sign-in has not run with a real account. The login command tests the new login from a fresh home before saving it, so the first `just agent-eval-login agy` also shows whether a sign-in works from a relocated home.
+If it does not, the command saves nothing and this harness cannot be used with a subscription.
+
+```bash
+just agent-eval-login agy
+GARDEN_EVAL_JUDGE=claude just agent-eval --harness agy --model gemini-3.8-flash --effort medium \
   --repeat 1 --task draft-one-receipt --task withdraw-claim-approved \
   --task withdraw-claim-denied --task knowledge-hotel-limit
 ```
