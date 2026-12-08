@@ -46,6 +46,7 @@ from app.core.users.models import CliLogin, Person, RoleGrant
 from app.core.users.service import token_hash
 from app.shared.db import session_factory
 from tests.fakes import FakeIdentity, MovableClock
+from tests.result_shapes import validator
 from tests.support import bearer, cli_sign_in, sign_in
 
 ENDPOINT = "/api/agent/mcp"
@@ -930,3 +931,49 @@ async def test_api_and_hosted_mcp_spans_continue_traceparent_and_share_identity(
     assert tool_attributes[GARDEN_EVAL_TRIAL_ID] == "trial-14"
     assert route_attributes[GEN_AI_OPERATION_NAME] == "execute_tool"
     assert route_attributes[GARDEN_AGENT_LOGIN_ID] == str(login.id)
+
+
+@pytest.mark.asyncio
+async def test_real_results_conform_to_the_output_schemas_the_endpoint_advertises(
+    client: AsyncClient, identity: FakeIdentity, hosted_mcp_server: str
+) -> None:
+    admin = "dev.admin@fernhill.example"
+    await sign_in(client, identity, admin)
+    created = await client.post(
+        "/api/knowledge/collections", json={"name": "Policies", "rules": []}
+    )
+    assert created.status_code == 201, created.text
+    token = await cli_sign_in(client, identity, admin, device="shapes-agent")
+    calls: dict[str, dict[str, str]] = {
+        "users_self_read": {},
+        "knowledge_status_read": {},
+        "knowledge_collection_read": {"collection_id": created.json()["id"]},
+        "audit_event_list": {},
+    }
+    async with AsyncClient(
+        base_url=hosted_mcp_server,
+        headers={"Accept": "application/json, text/event-stream", **bearer(token)},
+    ) as mcp:
+
+        async def rpc(method: str, params: dict[str, Any], version: str | None) -> Any:
+            reply = await mcp.post(
+                ENDPOINT,
+                headers={"MCP-Protocol-Version": version} if version else {},
+                json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
+            )
+            assert reply.status_code == 200, reply.text
+            return reply.json()["result"]
+
+        listed = await rpc("tools/list", {}, "2025-06-18")
+        schemas = {tool["name"]: tool.get("outputSchema") for tool in listed["tools"]}
+        # A list and a download have no object to describe.
+        assert schemas["users_directory_list"] is None
+        assert schemas["files_file_read"] is None
+        for name, arguments in calls.items():
+            validator(schemas[name]).check_schema(schemas[name])
+            result = await rpc("tools/call", {"name": name, "arguments": arguments}, "2025-06-18")
+            assert result["isError"] is False, result
+            validator(schemas[name]).validate(result["structuredContent"])
+        for older in ("2025-03-26", None):
+            listed = await rpc("tools/list", {}, older)
+            assert not [tool["name"] for tool in listed["tools"] if "outputSchema" in tool]
