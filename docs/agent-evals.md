@@ -232,26 +232,30 @@ GARDEN_EVAL_JUDGE=claude just agent-eval --harness opencode --model anthropic/cl
 ## OpenObserve comparison grid
 
 The checked-in [Evals dashboard](../observability/openobserve/dashboards/evals.json) reads trial records from the `garden_eval_trials` log stream.
-Choose one or more tasks or models in the `Task` and `Model` multi-select dropdowns (or `All` for all values), and set `Run ID` to a specific run or `_o2_all_` for all runs. The checked-in dashboard opens on the newest run: `scripts/apply_openobserve.py` presets `Run ID` to the latest run when it applies the dashboard, and `just agent-eval` re-applies it after each run. Variable changes still need the highlighted Refresh button, because OpenObserve v1.1.2 has no auto-apply setting for dashboard variables.
-Clicking a row in the table panels (`Task by model grid`, `Grader verdicts`, `Trials and traces` or `Generated artifacts`) offers `Open task in catalog`, which switches to the `Task catalog` tab filtered to that task only.
+Choose one or more tasks, harnesses or models in the `Task`, `Harness` and `Model` multi-select dropdowns (or `All` for all values), and set `Run ID` to a specific run or `_o2_all_` for all runs. The checked-in dashboard opens on the newest run: `scripts/apply_openobserve.py` presets `Run ID` to the latest run when it applies the dashboard, and `just agent-eval` re-applies it after each run. Variable changes still need the highlighted Refresh button, because OpenObserve v1.1.2 has no auto-apply setting for dashboard variables.
+Clicking a row in the table panels (`Task by harness and model grid`, `Grader verdicts`, `Trials and traces` or `Generated artifacts`) offers `Open task in catalog`, which switches to the `Task catalog` tab filtered to that task only.
 The comparison panels exclude the `reference` model so scripted checks do not affect model scores.
+They group by harness as well as model, so one model run by two harnesses is two results.
+Infrastructure errors are in no pass rate and have a table of their own.
+A record from before the harness was recorded is shown as `dsh`.
+Tokens, cost, harness version and MCP verification show `unknown` in the trials table when a record has none.
+The `Harness` dropdown lists the harness names found in the records, so records that old are only under `All` until a newer `dsh` run exists.
 
 | Dashboard panel | View | What it shows |
 | --- | --- | --- |
-| Pass rate by task and model | Heatmap | Fraction of completed trials that passed for each task and model. |
-| Pass^k by task and model | Heatmap | Whether every requested repeat passed without an aborted repeat. |
-| Task by model grid | Table | Trial counts, passes, pass rate and the all-repeats `PASS` or `FAIL` value. |
-| Tool calls, tokens, and duration | Bar chart | Average tool calls, tokens and elapsed seconds by task and model. |
-| Pass rate trend by run | Line chart | Pass rate across runs for each model. |
-| Selected run summary, Passing trials, Tool calls, Tokens, Duration seconds | Metrics | Aggregate results for the selected filters. |
-| Grader verdicts | Table | Per-trial grader outcomes and failure reasons. |
-| Trials and traces | Table | Per-trial metrics and a link to its trace. |
+| Pass rate by task, harness and model | Heatmap | Fraction of graded trials that passed. |
+| Pass^k by task, harness and model | Heatmap | Whether every requested repeat passed without an aborted repeat; runs with an infrastructure error are left out. |
+| Task by harness and model grid | Table | Graded trials, passes, pass rate, the all-repeats value and the count of infrastructure errors. |
+| Tool calls, tokens, and duration | Bar chart | Averages of graded trials by task, harness and model; no token bar when none were reported. |
+| Pass rate trend by run | Line chart | Pass rate across runs by their start time (UTC), one line for each harness and model. |
+| Totals by harness and model | Table | Graded trials, passes, tool calls, tokens, cost and duration, with the number of trials that reported no tokens or cost. |
+| Infrastructure errors | Table | Trials that say nothing about the agent, with their reason. |
+| Grader verdicts | Table | Per-trial outcome kind, grader results and failure reasons. |
+| Trials and traces | Table | Per-trial harness version, outcome kind, MCP verification, metrics, tokens, cost and a trace link. |
 
-The Task by model grid exposes these columns:
+The grid's all-repeats value is `PASS` only when all requested repeats of every graded run passed and none were aborted, and `NOT GRADED` when every run had an infrastructure error.
 
-| Task | Model | Trials | Passes | Pass rate | Pass^k |
-| --- | --- | --- | --- | --- | --- |
-| Task id | Model id | Completed and requested counts | Passed trial count | Passed divided by completed | `PASS` only when all requested repeats passed and none were aborted |
+The regression alert reports each failing task apart for each harness and model, and infrastructure errors do not trigger it.
 
 Both `just agent-eval` and `just eval-ui` start the local viewer and apply the checked-in stream schemas, dashboards and generated task catalog automatically; run `just eval-dashboards` to refresh them at any time without running trials.
 OpenObserve listens on `127.0.0.1:55086` by default, and `GARDEN_EVAL_OPENOBSERVE_PORT` selects another loopback port.
