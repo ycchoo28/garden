@@ -8,6 +8,7 @@ Read it before designing a feature's routes, and use the checklist in [code patt
 ## How an agent reaches the API
 
 - The `garden` command and its MCP server offer one tool per operation, built from the contract, for the operations the person's permissions allow ([ADR 0023](adr/0023-cli-discovery-and-mcp.md)).
+- An agent learns a result's shape from the response model before it calls: MCP `outputSchema` (object results only, protocol 2025-06-18) and one "Returns ..." line in `--help` and in a paged tool's description. An operation with two success responses gets neither.
 - A critical operation (`confirm=True`) waits for the person to confirm it in the browser ([ADR 0012](adr/0012-confirmation-gate.md)).
 - Every save from an Agent login counts against a save limit, except operations marked `save=False`.
 - An agent holds only the permissions marked `agent_allowed` ([ADR 0022](adr/0022-agent-login-permissions.md)), so a person-only act stays with the person.

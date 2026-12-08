@@ -305,8 +305,9 @@ def _run_tool(engine: Engine, tool: Tool, args: argparse.Namespace) -> None:
     if tool.body_schema is not None:
         arguments["body"] = _body_from(args, tool)
     result = engine.call(tool, arguments, notify=_tell_the_person)
-    render(result, as_json=args.json)
-    note = partial_note(tool.paging, result)
-    if note is not None:
+    note = partial_note(tool.paging, result, as_flag=not args.json)
+    # A person reads the note as the table's footer.
+    render(result, as_json=args.json, footer=None if args.json else note)
+    if args.json and note is not None:
         # Beside the output, so --json stays one JSON document.
         print(note, file=sys.stderr, flush=True)

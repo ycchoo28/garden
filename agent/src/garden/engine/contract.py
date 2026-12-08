@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from garden.engine.paging import paged_rule, paging_line
+from garden.engine.results import output_schema, result_line
 from garden.shared import as_list, as_object, as_text, is_list, is_object
 
 HTTP_METHODS = ("get", "post", "put", "patch", "delete")
@@ -52,6 +53,9 @@ class Tool:
     form_fields: tuple[FormField, ...] = ()
     # The declaration of a paged list, when the tool returns one page of it.
     paging: dict[str, Any] | None = None
+    # The JSON Schema of an object result, and one sentence naming what comes back.
+    output_schema: dict[str, Any] | None = None
+    returns: str | None = None
 
     @property
     def name(self) -> str:
@@ -153,8 +157,10 @@ def _tool_for(
     form_fields = _form_fields(openapi, operation)
     summary = as_text(operation.get("description") or operation.get("summary"), op_id)
     paging = paged_rule(operation)
+    returns = result_line(openapi, operation)
     if paging is not None:
-        summary = f"{summary} {paging_line(paging)}"
+        # A host may not show `outputSchema` to the model, so the description names the fields too.
+        summary = " ".join(filter(None, (summary, returns, paging_line(paging))))
     return Tool(
         op_id=op_id,
         method=method,
@@ -168,6 +174,8 @@ def _tool_for(
         body_required=body_required,
         form_fields=form_fields,
         paging=paging,
+        output_schema=output_schema(openapi, operation),
+        returns=returns,
     )
 
 
