@@ -1038,6 +1038,28 @@ export type MonthOut = {
 };
 
 /**
+ * Page[AuditEventOut]
+ */
+export type PageAuditEventOut = {
+    /**
+     * Items
+     */
+    items: Array<AuditEventOut>;
+    /**
+     * Next
+     */
+    next: number | string | null;
+    /**
+     * Offset
+     */
+    offset: number | null;
+    /**
+     * Total
+     */
+    total: number | null;
+};
+
+/**
  * PersonOut
  */
 export type PersonOut = {
@@ -1810,8 +1832,28 @@ export type AuditEventListData = {
     query?: {
         /**
          * Limit
+         *
+         * How many items one page holds.
          */
         limit?: number;
+        /**
+         * Cursor
+         *
+         * The `next` value of the page before. Leave it out for the first page.
+         */
+        cursor?: string | null;
+        /**
+         * Occurred From
+         *
+         * Only changes saved at or after this time.
+         */
+        occurred_from?: string | null;
+        /**
+         * Occurred To
+         *
+         * Only changes saved before this time.
+         */
+        occurred_to?: string | null;
     };
     url: '/api/audit/events';
 };
@@ -1831,11 +1873,9 @@ export type AuditEventListError = AuditEventListErrors[keyof AuditEventListError
 
 export type AuditEventListResponses = {
     /**
-     * Response Audit.Event.List
-     *
      * Successful Response
      */
-    200: Array<AuditEventOut>;
+    200: PageAuditEventOut;
 };
 
 export type AuditEventListResponse = AuditEventListResponses[keyof AuditEventListResponses];

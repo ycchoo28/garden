@@ -21,8 +21,6 @@ _RESULTS = ("$.results", "$.results[].chunk_ids")
 LEGACY: dict[str, tuple[str, ...]] = {
     "agent.model.list": ("$.data",),
     "agent.my_login.list": ("$",),
-    "audit.event.list": ("$",),
-    "budgets.category.list": ("$",),
     "budgets.line.history": ("$",),
     "budgets.line.list": ("$",),
     "budgets.month.list": ("$",),
@@ -55,7 +53,7 @@ LEGACY: dict[str, tuple[str, ...]] = {
     "users.directory.list": ("$",),
     "users.self.read": ("$.roles", "$.permissions"),
 }
-LEGACY_COUNT = 82
+LEGACY_COUNT = 80
 
 # Bodies the contract cannot describe, so no rule can see a list inside them.
 _REDIRECT = "Answers with a redirect to the sign-in page, not a JSON body."

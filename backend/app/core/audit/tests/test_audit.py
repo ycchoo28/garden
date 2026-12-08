@@ -1,6 +1,6 @@
 """The audit trail: a saved change records who made it, in the same transaction as the change."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 import pytest
@@ -14,8 +14,10 @@ from app.core.users import CurrentPerson, current_person
 from app.core.users.access import SESSION_COOKIE
 from app.core.users.service import UserService, get_user_service
 from app.shared.db import session_factory
+from app.shared.ids import new_id
 from app.shared.request_login import VIA_AGENT, RequestLogin, current_request_login
 from tests.fakes import FakeIdentity
+from tests.paging import assert_pages_through
 from tests.support import sign_in
 
 PNG_HEADER = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
@@ -30,7 +32,7 @@ async def test_upload_writes_an_audit_row_with_the_actor(
     upload = await client.post("/api/files", files={"file": ("brief.png", PNG_HEADER, "image/png")})
     assert upload.status_code == 200, upload.text
     await sign_in(client, identity, "lena.fischer@fernhill.example")
-    events = (await client.get("/api/audit/events")).json()
+    events = (await client.get("/api/audit/events")).json()["items"]
     upload_events = [event for event in events if event["operation"] == "files.file.upload"]
     assert len(upload_events) == 1
     assert upload_events[0]["acting_as_agent"] is False
@@ -65,7 +67,7 @@ async def test_agent_login_marks_the_row_as_acting_as_agent(
         del app.dependency_overrides[current_person]
     assert upload.status_code == 200, upload.text
     await sign_in(client, identity, "lena.fischer@fernhill.example")
-    events = (await client.get("/api/audit/events")).json()
+    events = (await client.get("/api/audit/events")).json()["items"]
     agent_rows = [event for event in events if event["summary"].startswith("Uploaded agent.png")]
     assert len(agent_rows) == 1
     assert agent_rows[0]["acting_as_agent"] is True
@@ -86,3 +88,41 @@ async def test_audit_log_is_refused_to_employees(
 ) -> None:
     await sign_in(client, identity, "marcus.lee@fernhill.example")
     assert (await client.get("/api/audit/events")).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_the_event_list_pages_through_every_row_in_range(
+    client: AsyncClient, identity: FakeIdentity
+) -> None:
+    start = datetime(2025, 3, 1, tzinfo=UTC)
+    end = start + timedelta(days=1)
+    # Three share each instant, so only the id orders them. Two fall outside the range.
+    moments = [start + timedelta(hours=number // 3) for number in range(8)]
+    inside = [_event(moment) for moment in moments]
+    outside = [_event(start - timedelta(seconds=1)), _event(end)]
+    async with session_factory(get_settings().database_url)() as session:
+        session.add_all([*inside, *outside])
+        await session.commit()
+        newest = sorted(inside, key=lambda row: (row.occurred_at, row.id), reverse=True)
+        expected = [str(row.id) for row in newest]
+    await sign_in(client, identity, "lena.fischer@fernhill.example")
+    await assert_pages_through(
+        client,
+        "/api/audit/events",
+        expected,
+        params={"occurred_from": start.isoformat(), "occurred_to": end.isoformat()},
+        other_params={"occurred_from": start.isoformat()},
+        limit=2,
+    )
+
+
+def _event(occurred_at: datetime) -> AuditEvent:
+    return AuditEvent(
+        id=new_id(),
+        occurred_at=occurred_at,
+        actor_id=new_id(),
+        acting_as_agent=False,
+        operation="demo.row.save",
+        target="demo",
+        summary="Saved a demo row",
+    )
