@@ -20,20 +20,116 @@ See [ADR 0027](adr/0027-architecture-enforcement.md) and the [enforcement map](a
 
 ```python
 @router.get(
-    "/api/audit/events",
-    response_model=list[AuditEventOut],
-    **op("audit.event.list", "List the most recent saved changes, newest first.", confirm=False),
+    "/categories",
+    response_model=SPEND_CATEGORIES.list_of(str),
+    **op(
+        "budgets.category.list",
+        "List the spend categories that budget lines and claim lines use.",
+        confirm=False,
+        collections={"$": SPEND_CATEGORIES},
+    ),
 )
-async def list_events(
-    _person: Annotated[CurrentPerson, require("audit.view")],
-    service: Annotated[AuditService, Depends(get_audit_service)],
-    limit: Annotated[int, Query(ge=1, le=100)] = 50,
-) -> list[AuditEventOut]:
-    ...
+async def list_categories(
+    _person: Annotated[CurrentPerson, require("budgets.category.read")],
+) -> list[str]:
+    return list(CATEGORIES)
 ```
 
+A response that holds a list declares it, as [Lists](#lists) describes.
 Every route needs both `op(...)` and a permission check, except the public routes that the architecture test lists.
 The operation id follows `module.resource.verb`.
+
+## Lists
+
+Ask one question of every list in a response: **can it get too big to send in one go, and if so, what do we do?**
+Take the first answer that fits ([ADR 0035](adr/0035-every-list-declares-how-it-stays-small.md)).
+
+| Ask | Label | What happens | Example |
+| --- | --- | --- | --- |
+| Does an outside standard fix its shape? | `External(reason)` | Sent as the standard says. | The model list in the OpenAI shape (not declared yet). |
+| Is it useless unless complete? | `Export(reason)` | Always whole. | Garden has none yet. |
+| Does it never get big? | `Bounded(cap, reason)` | Sent whole, and refused when over the cap. | Spend categories. |
+| Otherwise | `Paged(...)` | Sent in pages. | Audit events. |
+
+Every list needs a declaration, including a list inside another record, such as `$.history[].steps`.
+In the path, `$` is the body, `.name` a field, `[]` each item of a list and `{}` each value of a map.
+
+### Bounded
+
+The reason is a code rule or a stable business fact, such as a fixed list in the code or the number of departments.
+Set the cap with headroom above today's real size, so ordinary growth never trips it.
+Where the code itself fixes the size, the cap is that size.
+
+```python
+SPEND_CATEGORIES = Bounded(
+    cap=len(CATEGORIES), reason="The categories are a fixed list in the code, CATEGORIES."
+)
+```
+
+Use `response_model=SPEND_CATEGORIES.list_of(str)`, or the same call as the type of a field.
+It writes the cap into the schema and fails the response when the list is longer, naming the declaration.
+Then raise the cap or make the list `Paged`.
+
+### Paged
+
+```python
+EVENTS = Paged(
+    table="audit.event",
+    growth="time",
+    sort=("occurred_at desc", "id desc"),
+    index="ix_event_occurred_at_id",
+    mode=Cursor(reason="New events arrive at the top."),
+)
+```
+
+The route answers `Page[Item]`: `items`, `total`, `offset` and `next`.
+It takes `limit` (25 by default, 100 at most) with `offset` or `cursor`, using `limit_param()`, `offset_param()` and `cursor_param()`.
+Filters combine with AND and apply before paging.
+The repository reads `limit + 1` rows, and `offset_page` or `cursor_page` makes the answer.
+`just new-module <name> --list` generates a working example with its test, and `core/audit/api.py` shows a cursor.
+
+**Growth** says why the list grows.
+
+- `people`: one row for each person or thing the company adds, such as the people directory.
+  It needs a filter so a person can find a row, and an exact total so they see how many match.
+- `time`: rows keep arriving, such as audit events.
+  It is sorted newest first and takes a date range as two filters named `<x>_from` and `<x>_to`.
+  It may set `total="none"` when counting is not worth the cost.
+
+**Offset or cursor** says how the reader asks for the next page.
+
+- Offset means "skip this many rows".
+  It gives page numbers and jumping to a page, so it is the default and fits admin screens.
+  When a row is added or removed while someone reads, a row can be repeated or missed.
+  The database steps over every skipped row, so offsets stop at `max_offset`, 10,000 by default.
+- Cursor means "continue after the last row I saw".
+  Use it when new rows arrive at the top, or when a program must read every row once.
+  It gives no page numbers.
+  The token is opaque and only works with the same operation, sort and filters.
+  Every sort column must be required (not null).
+
+**The sort ends in a unique column**, usually `id`.
+Without it, rows that tie, such as two people with one name, have no fixed order, and a page boundary between them can skip one and repeat the other.
+
+**An index** is a sorted copy of some columns that lets the database read rows in order without sorting the whole table.
+Name the index whose columns and directions match the sort exactly: an index on `name` does not serve `lower(name), id`.
+A cursor also needs it only to stay fast, not to be correct.
+
+No index is needed when a required filter first narrows the list to a small set, which is then cheap to sort.
+Say so with `index=NoIndex(narrowed_by="...", reason="...")`.
+The filter parameter has the column's name, the parameter is required, and some index starts with that column.
+One month's budget lines are such a list: only one month is ever sorted.
+That list is not declared yet, and doing so needs its `month` parameter named `year_month` like the column, and an index that starts with it.
+
+**Prove it** with one call to `assert_pages_through` from `backend/tests/paging.py`.
+Seed more rows than one page, with rows that tie on the sort and rows the filter leaves out.
+
+### What the checks do
+
+`backend/tests/architecture/test_collections.py` reads the contract and the models, in `just quick`.
+It fails for a list with no declaration, and for a declaration that is incomplete or no longer true.
+Lists that existed before the rule are in its `LEGACY` inventory, which only shrinks.
+A body the contract cannot describe, such as a file or `dict[str, Any]`, needs an entry in `UNTYPED` with a reason.
 
 ## A permission
 
@@ -159,6 +255,7 @@ Check a feature against this list before review:
   Applying refuses with `staged_result_changed` when it changed since it was read, and a second apply changes nothing.
 - Every row a person can act on has a stable id or key, and aliases are only a convenience.
 - Lists filter on the keys people use, such as department, year-month and category.
+- Every list in a response is declared, as [Lists](#lists) describes.
 - An edit to many rows has a batch operation with `dry_run`, which saves every row or none.
 - A create is idempotent, through a natural key or an idempotency key.
 - A stale write answers 409 with the current version and value.
@@ -173,6 +270,6 @@ Check a feature against this list before review:
 
 ## Adding a module
 
-Run `just new-module <name>`.
+Run `just new-module <name>`, with `--list` to start it with a paged list.
 The scaffold creates the backend package, the migration, the tests and the frontend folder, registers the module in `composition.py`, and regenerates the contract and client.
 Then fill the module in and run `just check`.

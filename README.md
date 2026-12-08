@@ -328,7 +328,7 @@ Run `just` with no arguments to list them.
 | `just e2e` | Runs the browser tests against a fresh `garden_e2e` database. It needs Chromium and the fake sign-in provider. |
 | `just api` | Regenerates the OpenAPI contract and the frontend client. Never edit those files by hand. |
 | `just api-check` | Regenerates them and fails if that changes any file. |
-| `just new-module <name>` | Scaffolds a business module, registers it, and regenerates the contract and client. |
+| `just new-module <name>` | Scaffolds a business module, registers it, and regenerates the contract and client. Add `--list` to start it with a paged list. |
 | `just hooks` | Installs the pinned lefthook and its commit hooks. Run it once after cloning. |
 | `just backend-check`, `just agent-check`, `just frontend-check` | Run the format, lint and type checks of one part. |
 | `just agent-build` | Builds `agent/dist/garden.pyz`, the zipapp the installer fetches. |

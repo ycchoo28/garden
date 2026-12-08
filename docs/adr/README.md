@@ -37,3 +37,4 @@ Records are numbered in the order they were made, and a later record may replace
 | [0031](0031-openobserve-for-evals-and-agent-telemetry.md) | OpenObserve stores and shows eval results and agent telemetry |
 | [0032](0032-agents-can-do-everything-the-screens-do.md) | Agents can do everything the screens do |
 | [0033](0033-next-steps-come-from-the-server.md) | Next steps come from the server, for people and agents |
+| [0035](0035-every-list-declares-how-it-stays-small.md) | Every list in a response declares how it stays small |
