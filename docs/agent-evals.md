@@ -42,6 +42,30 @@ Every model trial records `harness`, `harness_version` and `harness_exit_code` i
 Cells and pass^k are per task, harness and model.
 Records written before harnesses were recorded are dsh runs, and their `dsh_exit_code` is today's `harness_exit_code`.
 
+## The judge
+
+Some tasks grade the final answer with a language model, the judge.
+A run that selects such a task checks the judge before the first trial and stops if it is missing.
+Reference mode uses the scripted judges in the tasks and needs none of these settings.
+
+| Setting | Meaning |
+| --- | --- |
+| `GARDEN_EVAL_JUDGE_URL` | Base URL of an OpenAI-compatible API, up to but not including `/chat/completions`. |
+| `GARDEN_EVAL_JUDGE_KEY` | Bearer key for that API. It is removed from every record. |
+| `GARDEN_EVAL_JUDGE_MODEL` | The judge's model ID. |
+
+A judge of the same model family as a tested model is refused, so a model never grades its own answers.
+The family is read from the model ID, with or without a provider prefix such as `openai/`.
+To accept such a judge anyway, pass `--allow-same-family-judge`.
+Every judged trial record names its judge in `judge_model` and says in `same_family_judge_allowed` whether that opt-out was given.
+A judge that cannot be reached is an infrastructure error, and a judge that answers `unknown` or something unreadable fails the trial.
+
+## Web tools
+
+A task may set `web_tools_off`.
+The dsh harness then runs without its `web_fetch` and `web_search` tools; its shell tool is not affected.
+A harness that cannot switch web tools off refuses the task before the first trial.
+
 ## Reading results
 
 Every model trial has an outcome kind, in the run JSON, the eval stream and the terminal summary.

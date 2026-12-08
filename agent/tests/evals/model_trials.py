@@ -32,6 +32,7 @@ from tests.evals.harnesses import DEFAULT_HARNESS, create_harness
 from tests.evals.harnesses.base import Harness, HarnessError, TrialSetup
 from tests.evals.harnesses.dsh import DshHarness
 from tests.evals.harnesses.process import HarnessRun, redact, run_harness
+from tests.evals.judge import Judge, check_judge, is_judged, judge_from_environment
 from tests.evals.records import (
     BUDGET_EXCEEDED,
     INFRASTRUCTURE_ERROR,
@@ -162,6 +163,28 @@ def _cell_summary(
     }
 
 
+def _judge_fields(task: EvalTask, judge: Judge | None) -> dict[str, object]:
+    """Who judged a trial, and whether the developer accepted a judge of the tested family."""
+    judged = judge if judge is not None and is_judged(task) else None
+    return {
+        "judge_model": None if judged is None else judged.model,
+        "same_family_judge_allowed": None if judged is None else judged.allow_same_family,
+    }
+
+
+def check_run(
+    tasks: list[EvalTask], models: list[str], harness: Harness, judge: Judge | None
+) -> None:
+    """Refuse a run, before its first trial, that could not be graded or run as its tasks ask."""
+    offline = [task.id for task in tasks if task.web_tools_off]
+    if offline and not harness.disables_web_tools:
+        raise StepFailed(
+            f"The {harness.name} harness cannot turn web tools off, which these tasks require: "
+            f"{', '.join(offline)}."
+        )
+    check_judge(tasks, models, judge)
+
+
 def run_model_trials(
     tasks: list[EvalTask],
     models: list[str],
@@ -173,6 +196,7 @@ def run_model_trials(
     logins: dict[str, str] | None = None,
     environ: dict[str, str] | None = None,
     harness: Harness | None = None,
+    judge: Judge | None = None,
     embedder: str = "none",
     keep_failed: bool = False,
     trial_runner: TrialRunner | None = None,
@@ -189,6 +213,8 @@ def run_model_trials(
         for budget in (task.budget_tool_calls, task.budget_seconds, task.budget_tokens)
     ):
         raise StepFailed("Task budgets must be positive integers.")
+    check_run(tasks, models, active_harness, judge)
+    secrets = active_harness.secrets + (() if judge is None else judge.secrets)
     active_run_id = run_id or runner.make_run_id(task_count=len(tasks))
     started_at = datetime.now(UTC)
     active_runner = trial_runner or run_model_trial
@@ -223,6 +249,7 @@ def run_model_trials(
                     logins=active_logins,
                     environ=active_env,
                     harness=active_harness,
+                    judge=judge,
                     embedder=embedder,
                     output=output,
                     keep_failed=keep_failed,
@@ -269,8 +296,9 @@ def run_model_trials(
             }
             record["harness"] = harness_name
             record["harness_version"] = harness_version
+            record.update(_judge_fields(task, judge))
             record["trace_id"] = telemetry.trace_id(span)
-            safe_record = cast(dict[str, object], redact(record, active_harness.secrets))
+            safe_record = cast(dict[str, object], redact(record, secrets))
             artifacts_value = safe_record.get("artifacts")
             artifacts = (
                 cast(list[dict[str, object]], artifacts_value)
@@ -359,6 +387,7 @@ def run_model_trials(
                 outcome=outcome,
                 failure_reason=reason,
             )
+            record.update(_judge_fields(task, judge))
             records[repeat_number] = record
             with telemetry.trial_span(
                 run_id=active_run_id,
@@ -415,7 +444,7 @@ def run_model_trials(
         "cells": summaries,
         "trials": records,
     }
-    safe_summary = cast(dict[str, object], redact(summary, active_harness.secrets))
+    safe_summary = cast(dict[str, object], redact(summary, secrets))
     runs = output / "runs"
     runs.mkdir(parents=True, exist_ok=True)
     path = runs / f"{active_run_id}.json"
@@ -802,6 +831,7 @@ def run_model_trial(
     logins: dict[str, str],
     environ: dict[str, str],
     harness: Harness,
+    judge: Judge | None = None,
     embedder: str = "none",
     output: Path,
     keep_failed: bool,
@@ -930,6 +960,7 @@ def run_model_trial(
                 logins["grader"],
                 answer=answer,
                 reference=False,
+                judge=None if judge is None else judge.client,
             )
     except Exception as failure:
         error = f"Trial setup or {harness.name} execution failed: {failure}"
@@ -941,8 +972,13 @@ def run_model_trial(
             if error is None:
                 error = f"Trial API cleanup failed: {failure}"
 
-        grader_failures = [found.reason for found in graders if found.verdict != "pass"]
-        if not grader_failures and not runner.trial_passed(graders):
+        grader_failures = [
+            found.reason
+            for found in graders
+            if found.verdict != "pass" and not found.infrastructure
+        ]
+        judge_error = next((found.reason for found in graders if found.infrastructure), None)
+        if not grader_failures and judge_error is None and not runner.trial_passed(graders):
             grader_failures = ["No grader passed the trial."]
         outcome, failure_reason = judge_trial(
             setup_error=error,
@@ -950,6 +986,7 @@ def run_model_trial(
             run=result,
             errors=harness_errors,
             grader_failures=grader_failures,
+            judge_error=judge_error,
         )
         passed = outcome == PASSED
         if db_created and keep_failed and not passed:
@@ -981,7 +1018,8 @@ def run_model_trial(
         "repeat": repeat,
         "passed": passed,
         "outcome": outcome,
-        "stops_run": any(found.stops_run for found in harness_errors),
+        "stops_run": any(found.stops_run for found in harness_errors)
+        or any(found.stops_run for found in graders),
         "failure_reason": failure_reason,
         "error": error,
         "graders": [
@@ -1016,12 +1054,14 @@ def run_real_model_eval(
     repeat: int = 3,
     jobs: int = 2,
     keep_failed: bool = False,
+    allow_same_family_judge: bool = False,
     environ: dict[str, str] | None = None,
 ) -> tuple[dict[str, object], Path]:
     """Validate local prerequisites, prepare the seeded template and run model trials."""
     env = dict(os.environ if environ is None else environ)
     harness = create_harness(harness_name, env)
-    safe_env = {name: value for name, value in env.items() if name != "GARDEN_EVAL_UPSTREAM_KEY"}
+    credentials = {"GARDEN_EVAL_UPSTREAM_KEY", "GARDEN_EVAL_JUDGE_KEY"}
+    safe_env = {name: value for name, value in env.items() if name not in credentials}
     if repeat < 1 or jobs < 1:
         raise StepFailed("Repeat and jobs must both be positive integers.")
     if not tasks:
@@ -1033,6 +1073,12 @@ def run_real_model_eval(
     ):
         raise StepFailed("Task budgets must be positive integers.")
     models = harness.models(selected_model)
+    judge = (
+        judge_from_environment(env, allow_same_family=allow_same_family_judge)
+        if any(is_judged(task) for task in tasks)
+        else None
+    )
+    check_run(tasks, models, harness, judge)
     missing = runner.prereqs_missing(safe_env) + harness.prerequisites_missing(safe_env)
     if missing:
         raise StepFailed(
@@ -1066,6 +1112,7 @@ def run_real_model_eval(
             logins=logins,
             environ=safe_env,
             harness=harness,
+            judge=judge,
             embedder=embedder,
             keep_failed=keep_failed,
         )

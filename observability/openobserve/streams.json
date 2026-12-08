@@ -90,6 +90,14 @@
         "type": "Utf8"
       },
       {
+        "name": "judge_model",
+        "type": "Utf8"
+      },
+      {
+        "name": "same_family_judge_allowed",
+        "type": "Boolean"
+      },
+      {
         "name": "graders",
         "type": "Utf8"
       },

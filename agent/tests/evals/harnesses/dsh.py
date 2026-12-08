@@ -181,6 +181,7 @@ def installed_dsh_entry(environ: dict[str, str]) -> Path | None:
 
 class DshHarness:
     name = "dsh"
+    disables_web_tools = True
 
     def __init__(
         self,
@@ -311,6 +312,9 @@ class DshHarness:
         # Eval trials already have stable task IDs. Use DSH's deterministic fallback
         # title instead of paying for an auxiliary completion that obscures the task thread.
         patch.append({"id": "session-title-llm", "disabled": True})
+        if setup.task.web_tools_off:
+            # The row of dsh's base patch that gives the model web_fetch and web_search.
+            patch.append({"id": "tool-web", "disabled": True})
         for layer_value in patch:
             layer = _object(layer_value)
             rows_value = layer.get("insert") if layer is not None else None

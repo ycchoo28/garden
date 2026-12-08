@@ -97,6 +97,11 @@ class Harness(Protocol):
 
     def version(self) -> str: ...
 
+    @property
+    def disables_web_tools(self) -> bool:
+        """Whether `prepare` turns web tools off for a task that asks for that."""
+        ...
+
     def trial_api_env(self, *, model: str, token_budget: int) -> dict[str, str]:
         """Settings the trial's own API needs for this harness."""
         ...

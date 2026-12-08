@@ -9,6 +9,7 @@ from typing import cast
 from xml.etree import ElementTree
 
 from tests.evals.harnesses import DEFAULT_HARNESS, HARNESSES
+from tests.evals.judge import ALLOW_SAME_FAMILY_FLAG
 from tests.evals.model_trials import print_model_summary, run_real_model_eval
 from tests.evals.registry import TASKS
 from tests.evals.runner import print_summary, run_reference
@@ -135,6 +136,11 @@ def main() -> int:
         help="run one model from GARDEN_EVAL_MODELS (default: all configured models)",
     )
     parser.add_argument(
+        ALLOW_SAME_FAMILY_FLAG,
+        action="store_true",
+        help="accept a judge of the same model family as the tested model, and record that",
+    )
+    parser.add_argument(
         "--repeat",
         type=_positive_int,
         default=3,
@@ -171,6 +177,12 @@ def main() -> int:
         parser.error(
             "--harness cannot be combined with --reference: reference trials are scripted "
             "and run no harness"
+        )
+
+    if args.reference and args.allow_same_family_judge:
+        parser.error(
+            f"{ALLOW_SAME_FAMILY_FLAG} cannot be combined with --reference: reference trials "
+            "use scripted judges"
         )
 
     selected, skipped = select_tasks(args.task, no_embedding=args.no_embedding)
@@ -219,6 +231,7 @@ def main() -> int:
             repeat=args.repeat,
             jobs=args.jobs,
             keep_failed=args.keep_failed,
+            allow_same_family_judge=args.allow_same_family_judge,
         )
     except StepFailed as failure:
         print(str(failure), file=sys.stderr)

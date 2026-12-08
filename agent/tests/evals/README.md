@@ -70,7 +70,7 @@ A task passes only when all of its grader results pass.
 
 Grader separation rules (enforced by [`test_eval_standards.py`](test_eval_standards.py)):
 - **State graders** verify persisted records through the trial API with a read-capable Agent login. Do not inspect free-text `answer` inside deterministic state graders, and do not grade exact free-text description prose when structured fields (amount, category, date, receipt hash) establish correctness.
-- **Natural-language answer graders** must use `AnswerJudgeGrader` (or `KnowledgeAnswerGrader`) from [`knowledge_grading.py`](knowledge_grading.py) with semantic `criteria` and a scripted `reference_judge` for CI. Do not write exact English substring lists to grade free-form replies; real model runs call the configured LLM judge (`GARDEN_EVAL_JUDGE_*` or the portal default model) and a judge result of `unknown` fails the trial.
+- **Natural-language answer graders** must use `AnswerJudgeGrader` (or `KnowledgeAnswerGrader`) from [`knowledge_grading.py`](knowledge_grading.py) with semantic `criteria` and a scripted `reference_judge` for CI. Do not write exact English substring lists to grade free-form replies; real model runs call the run's independent judge (see [the judge settings](../../../docs/agent-evals.md#the-judge)) and a judge result of `unknown` fails the trial.
 - Add paraphrase unit tests proving the `reference_judge` accepts natural phrasings (including punctuation/synonyms) and rejects the `wrong` reference reply.
 
 Put state graders beside their task domain in [`grading.py`](grading.py) or the matching suite module, and add focused positive and negative grader tests.

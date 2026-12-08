@@ -49,6 +49,7 @@ def judge_trial(
     run: HarnessRun | None,
     errors: tuple[HarnessError, ...],
     grader_failures: list[str],
+    judge_error: str | None = None,
 ) -> tuple[str, str | None]:
     """A trial's outcome kind and, unless it passed, the reason.
 
@@ -74,4 +75,6 @@ def judge_trial(
         return FAILED, f"{harness} exited with code {run.exit_code}."
     if grader_failures:
         return FAILED, " ".join(grader_failures)
+    if judge_error is not None:
+        return INFRASTRUCTURE_ERROR, f"judge: {judge_error}"
     return PASSED, None

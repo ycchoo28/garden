@@ -22,6 +22,9 @@ To measure those, the same tasks, trial worlds and graders must run in each of t
 - **Outcome kinds.** A trial is `passed`, `failed`, `budget_exceeded` or `infrastructure_error`.
   Only the first three are verdicts on the agent: infrastructure errors are left out of pass rates, a cell missing a verdict never passes pass^k, and a login failure or exhausted quota stops the run.
 
+- **Independent judge.** A run with judged tasks names its judge before the first trial and never borrows the tested model's gateway or default model.
+  A judge of the tested model's family is refused unless the developer opts out, and the trial record says that they did.
+
 ## Consequences
 
 - Adding a harness is one module and one registry entry.
