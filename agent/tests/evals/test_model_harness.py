@@ -9,9 +9,30 @@ from typing import cast
 import pytest
 import yaml
 
-from tests.evals import model_harness
-from tests.evals.model_harness import prepare_dsh, run_dsh
+from tests.evals.harnesses import dsh
+from tests.evals.harnesses.base import Launch, TrialSetup
+from tests.evals.harnesses.process import HarnessRun, run_harness
 from tests.evals.tasks import DRAFT_ONE_RECEIPT
+
+
+def run_dsh(
+    command: list[str],
+    *,
+    cwd: Path,
+    env: dict[str, str],
+    budget_tool_calls: int,
+    budget_seconds: float,
+    budget_tokens: int,
+    upstream_key: str = "",
+) -> HarnessRun:
+    """Run a stand-in for dsh through the shared runner with dsh's event parser."""
+    return run_harness(
+        Launch(command, env, dsh.parse_line, (upstream_key,)),
+        cwd=cwd,
+        budget_tool_calls=budget_tool_calls,
+        budget_seconds=budget_seconds,
+        budget_tokens=budget_tokens,
+    )
 
 
 def test_prepare_dsh_propagates_the_trial_parent_to_model_and_mcp_calls(
@@ -26,18 +47,24 @@ def test_prepare_dsh_propagates_the_trial_parent_to_model_and_mcp_calls(
         del _mode, path
         return "/usr/bin/node"
 
-    monkeypatch.setattr(model_harness, "installed_dsh_entry", fake_entry)
-    monkeypatch.setattr(model_harness.shutil, "which", fake_which)
+    monkeypatch.setattr(dsh, "installed_dsh_entry", fake_entry)
+    monkeypatch.setattr(dsh.shutil, "which", fake_which)
 
-    _, environ = prepare_dsh(
-        DRAFT_ONE_RECEIPT,
-        portal_url="http://127.0.0.1:58000",
-        model="fake-model",
-        acting_token="acting-token",
-        home=tmp_path / "home",
-        workspace=tmp_path / "workspace",
-        environ={"PATH": "/usr/bin"},
-        traceparent=traceparent,
+    environ = (
+        dsh.DshHarness()
+        .prepare(
+            TrialSetup(
+                task=DRAFT_ONE_RECEIPT,
+                portal_url="http://127.0.0.1:58000",
+                model="fake-model",
+                acting_token="acting-token",
+                home=tmp_path / "home",
+                workspace=tmp_path / "workspace",
+                environ={"PATH": "/usr/bin"},
+                traceparent=traceparent,
+            )
+        )
+        .env
     )
 
     patch_value = yaml.safe_load((tmp_path / "home" / ".dsh" / "cordis.patch.yml").read_text())

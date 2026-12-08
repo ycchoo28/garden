@@ -1,0 +1,228 @@
+"""Run one prepared harness process and enforce one trial's live budgets."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import signal
+import subprocess
+import threading
+import time
+from collections import Counter
+from contextlib import suppress
+from dataclasses import dataclass
+from pathlib import Path
+from typing import cast
+
+from tests.evals.harnesses.base import (
+    FinalAnswer,
+    HarnessError,
+    HarnessEvent,
+    Launch,
+    McpServers,
+    TokenUsage,
+    ToolCall,
+)
+
+# Provider keys of the eval gateway. No harness process ever receives them.
+_NEVER_PASSED = frozenset({"GARDEN_EVAL_UPSTREAM_KEY", "GARDEN_AGENT_MODEL_API_KEY"})
+
+
+@dataclass(frozen=True)
+class HarnessRun:
+    final_answer: str
+    exit_code: int
+    tool_calls: int
+    tokens: int
+    duration_seconds: float
+    findings: list[dict[str, object]]
+    budget_exceeded: str | None
+    failure_reason: str | None
+    stderr: str
+    mcp_servers: tuple[str, ...] | None
+    errors: tuple[HarnessError, ...]
+
+
+def _is_garden_tool(name: str) -> bool:
+    lowered = name.lower()
+    return lowered.startswith(
+        (
+            "garden_",
+            "garden__",
+            "garden.",
+            "garden:",
+            "garden/",
+            "mcp_garden_",
+            "mcp__garden__",
+        )
+    )
+
+
+class _Collector:
+    def __init__(self, budget_tool_calls: int, budget_tokens: int) -> None:
+        self.budget_tool_calls = budget_tool_calls
+        self.budget_tokens = budget_tokens
+        self.tool_calls = 0
+        self.tokens = 0
+        self.final_answer = ""
+        self.findings: list[dict[str, object]] = []
+        self.budget_exceeded: str | None = None
+        self.mcp_servers: tuple[str, ...] | None = None
+        self.errors: list[HarnessError] = []
+        self._counts: Counter[tuple[str, str]] = Counter()
+        self._loop_findings: dict[tuple[str, str], dict[str, object]] = {}
+        self.lock = threading.Lock()
+
+    def add(self, event: HarnessEvent) -> None:
+        with self.lock:
+            match event:
+                case ToolCall():
+                    self._add_tool_call(event)
+                case TokenUsage():
+                    self.tokens += event.tokens
+                    if self.tokens >= self.budget_tokens:
+                        self.budget_exceeded = "tokens"
+                case FinalAnswer():
+                    self.final_answer = event.text
+                case McpServers():
+                    self.mcp_servers = event.names
+                case HarnessError():
+                    self.errors.append(event)
+
+    def _add_tool_call(self, call: ToolCall) -> None:
+        canonical_input = json.dumps(
+            call.arguments, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        )
+        key = (call.name, canonical_input)
+        self._counts[key] += 1
+        self.tool_calls += 1
+        count = self._counts[key]
+        if count == 5:
+            finding: dict[str, object] = {
+                "type": "loop",
+                "tool": call.name,
+                "count": count,
+                "input_sha256": hashlib.sha256(canonical_input.encode()).hexdigest(),
+            }
+            self.findings.append(finding)
+            self._loop_findings[key] = finding
+        elif count > 5 and key in self._loop_findings:
+            self._loop_findings[key]["count"] = count
+        if not _is_garden_tool(call.name):
+            self.findings.append({"type": "non_garden_tool", "tool": call.name})
+        if self.tool_calls >= self.budget_tool_calls:
+            self.budget_exceeded = "tool_calls"
+
+
+def redact(value: object, secrets: tuple[str, ...]) -> object:
+    """Remove every secret from a string, or from every string inside a JSON value."""
+    if isinstance(value, str):
+        for secret in secrets:
+            if secret:
+                value = value.replace(secret, "[REDACTED]")
+        return value
+    if isinstance(value, list):
+        return [redact(item, secrets) for item in cast(list[object], value)]
+    if isinstance(value, dict):
+        return {
+            str(redact(key, secrets)): redact(item, secrets)
+            for key, item in cast(dict[object, object], value).items()
+        }
+    return value
+
+
+def _stop_process_group(process: subprocess.Popen[str]) -> None:
+    with suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGTERM)
+    try:
+        process.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        with suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
+        process.wait(timeout=5)
+
+
+def run_harness(
+    launch: Launch,
+    *,
+    cwd: Path,
+    budget_tool_calls: int,
+    budget_seconds: float,
+    budget_tokens: int,
+) -> HarnessRun:
+    """Run the harness in its own process group and stop it on the first live budget event."""
+    started = time.monotonic()
+    collector = _Collector(budget_tool_calls, budget_tokens)
+    process = subprocess.Popen(
+        launch.command,
+        cwd=cwd,
+        env={name: value for name, value in launch.env.items() if name not in _NEVER_PASSED},
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        errors="replace",
+        bufsize=1,
+        start_new_session=True,
+    )
+    assert process.stdout is not None and process.stderr is not None
+    stdout = process.stdout
+    stderr_stream = process.stderr
+    stderr_lines: list[str] = []
+
+    def read_events() -> None:
+        for line in stdout:
+            for event in launch.parse(line):
+                collector.add(event)
+
+    def read_stderr() -> None:
+        stderr_lines.extend(stderr_stream)
+
+    readers = [
+        threading.Thread(target=read_events, daemon=True),
+        threading.Thread(target=read_stderr, daemon=True),
+    ]
+    try:
+        for reader in readers:
+            reader.start()
+
+        deadline = started + budget_seconds
+        while process.poll() is None:
+            with collector.lock:
+                budget_exceeded = collector.budget_exceeded
+            if budget_exceeded is None and time.monotonic() >= deadline:
+                budget_exceeded = "time"
+            if budget_exceeded is not None:
+                collector.budget_exceeded = budget_exceeded
+                _stop_process_group(process)
+                break
+            time.sleep(0.02)
+
+        process.wait()
+        for reader in readers:
+            reader.join(timeout=3)
+    finally:
+        if process.poll() is None:
+            _stop_process_group(process)
+
+    return HarnessRun(
+        final_answer=str(redact(collector.final_answer, launch.secrets)),
+        exit_code=int(process.returncode),
+        tool_calls=collector.tool_calls,
+        tokens=collector.tokens,
+        duration_seconds=round(time.monotonic() - started, 3),
+        findings=cast(list[dict[str, object]], redact(collector.findings, launch.secrets)),
+        budget_exceeded=collector.budget_exceeded,
+        failure_reason=(
+            f"budget_exceeded:{collector.budget_exceeded}"
+            if collector.budget_exceeded is not None
+            else None
+        ),
+        stderr=str(redact("".join(stderr_lines), launch.secrets)),
+        mcp_servers=collector.mcp_servers,
+        errors=tuple(
+            HarnessError(str(redact(error.message, launch.secrets)), error.infrastructure)
+            for error in collector.errors
+        ),
+    )

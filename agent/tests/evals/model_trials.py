@@ -5,8 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
-import shutil
 import statistics
 import sys
 import tempfile
@@ -18,7 +16,6 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import cast
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 from garden.engine.client import UploadFile, encode_multipart
@@ -31,16 +28,20 @@ from tests.evals.artifacts import (
 )
 from tests.evals.embedding import ensure_embedding_server
 from tests.evals.grading import GraderResult, api_json
-from tests.evals.model_harness import installed_dsh_entry, prepare_dsh, run_dsh
+from tests.evals.harnesses import DEFAULT_HARNESS, create_harness
+from tests.evals.harnesses.base import Harness, TrialSetup
+from tests.evals.harnesses.dsh import DshHarness
+from tests.evals.harnesses.process import redact, run_harness
+from tests.evals.records import harness_of, upgrade_record
 from tests.evals.task_types import EvalTask
 from tests.evals.telemetry import EvalTelemetry
+from tests.evals.workspace_files import write_trial_files
 from tests.shared.stack import Services, psql
 from tests.shared.transcript import StepFailed
 
 DEFAULT_BUDGET_TOOL_CALLS = 40
 DEFAULT_BUDGET_SECONDS = 300
 DEFAULT_BUDGET_TOKENS = 300_000
-MODEL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:+-]{0,199}$")
 TrialRunner = Callable[..., dict[str, object]]
 
 
@@ -48,53 +49,6 @@ def _object(value: object) -> dict[str, object] | None:
     if not isinstance(value, dict):
         return None
     return cast(dict[str, object], value)
-
-
-def _redact(value: object, secret: str) -> object:
-    if not secret:
-        return value
-    if isinstance(value, str):
-        return value.replace(secret, "[REDACTED]")
-    if isinstance(value, list):
-        return [_redact(item, secret) for item in cast(list[object], value)]
-    if isinstance(value, dict):
-        return {
-            str(_redact(key, secret)): _redact(item, secret)
-            for key, item in cast(dict[object, object], value).items()
-        }
-    return value
-
-
-def eval_gateway(environ: dict[str, str]) -> tuple[str, str, list[str]]:
-    """Read the gateway URL, optional bearer key and ordered model allowlist."""
-    upstream_url = environ.get("GARDEN_EVAL_UPSTREAM_URL", "").strip().rstrip("/")
-    if not upstream_url:
-        raise StepFailed("GARDEN_EVAL_UPSTREAM_URL is not set.")
-    try:
-        parsed = urlsplit(upstream_url)
-    except ValueError as error:
-        raise StepFailed(
-            "GARDEN_EVAL_UPSTREAM_URL must be a valid HTTP or HTTPS base URL."
-        ) from error
-    if (
-        parsed.scheme not in {"http", "https"}
-        or not parsed.hostname
-        or parsed.username is not None
-        or parsed.password is not None
-        or parsed.query
-        or parsed.fragment
-    ):
-        raise StepFailed("GARDEN_EVAL_UPSTREAM_URL must be an HTTP or HTTPS base URL.")
-    models: list[str] = []
-    for part in environ.get("GARDEN_EVAL_MODELS", "").split(","):
-        model = part.strip()
-        if model and model not in models:
-            if not MODEL_ID.fullmatch(model):
-                raise StepFailed("GARDEN_EVAL_MODELS contains a model id dsh cannot use.")
-            models.append(model)
-    if not models:
-        raise StepFailed("GARDEN_EVAL_MODELS must name at least one model.")
-    return upstream_url, environ.get("GARDEN_EVAL_UPSTREAM_KEY", ""), models
 
 
 def _number(value: object) -> float | None:
@@ -114,7 +68,14 @@ def _budget_reason(record: dict[str, object]) -> str | None:
 
 
 def _aborted_trial(
-    *, run_id: str, task: EvalTask, model: str, repeat_number: int, requested_repeats: int
+    *,
+    run_id: str,
+    task: EvalTask,
+    harness: str,
+    harness_version: str,
+    model: str,
+    repeat_number: int,
+    requested_repeats: int,
 ) -> dict[str, object]:
     return {
         "run_id": run_id,
@@ -122,6 +83,8 @@ def _aborted_trial(
         "task_id": task.id,
         "suite": task.suite,
         "area": task.area,
+        "harness": harness,
+        "harness_version": harness_version,
         "model": model,
         "repeat": repeat_number,
         "requested_repeats": requested_repeats,
@@ -134,7 +97,7 @@ def _aborted_trial(
         "tokens": 0,
         "gateway_tokens": None,
         "duration_seconds": 0,
-        "dsh_exit_code": None,
+        "harness_exit_code": None,
         "final_answer": "",
         "trace_id": None,
         "embedder": "none",
@@ -147,7 +110,7 @@ def _aborted_trial(
 
 
 def _cell_summary(
-    task_id: str, model: str, records: list[dict[str, object]], repeat: int
+    task_id: str, harness: str, model: str, records: list[dict[str, object]], repeat: int
 ) -> dict[str, object]:
     completed = [record for record in records if record.get("aborted") is not True]
     passed = sum(record.get("passed") is True for record in completed)
@@ -172,6 +135,7 @@ def _cell_summary(
     }
     return {
         "task_id": task_id,
+        "harness": harness,
         "model": model,
         "repeat": repeat,
         "completed_trials": len(completed),
@@ -196,13 +160,13 @@ def run_model_trials(
     output: Path,
     logins: dict[str, str] | None = None,
     environ: dict[str, str] | None = None,
-    gateway_url: str = "",
-    upstream_key: str = "",
+    harness: Harness | None = None,
     embedder: str = "none",
     keep_failed: bool = False,
     trial_runner: TrialRunner | None = None,
 ) -> tuple[dict[str, object], Path]:
     """Run the selected task/model cells and write a key-redacted JSON summary."""
+    active_harness = harness or DshHarness()
     if repeat < 1 or jobs < 1:
         raise StepFailed("Repeat and jobs must both be positive integers.")
     if not tasks or not models:
@@ -220,6 +184,8 @@ def run_model_trials(
     active_env = {} if environ is None else environ
     telemetry = EvalTelemetry(active_env)
     cells = [(task, model) for task in tasks for model in models]
+    harness_name = active_harness.name
+    harness_version = active_harness.version()
 
     def run_one_trial(task: EvalTask, model: str, repeat_number: int) -> dict[str, object]:
         trial_id = f"{task.id}/{model}/{repeat_number}"
@@ -229,6 +195,8 @@ def run_model_trials(
             task_id=task.id,
             suite=task.suite,
             area=task.area,
+            harness=harness_name,
+            harness_version=harness_version,
             model=model,
             repeat=repeat_number,
         ) as span:
@@ -242,8 +210,7 @@ def run_model_trials(
                     repeat=repeat_number,
                     logins=active_logins,
                     environ=active_env,
-                    gateway_url=gateway_url,
-                    upstream_key=upstream_key,
+                    harness=active_harness,
                     embedder=embedder,
                     output=output,
                     keep_failed=keep_failed,
@@ -267,6 +234,8 @@ def run_model_trials(
                 "task_id": task.id,
                 "suite": task.suite,
                 "area": task.area,
+                "harness": harness_name,
+                "harness_version": harness_version,
                 "model": model,
                 "repeat": repeat_number,
                 "requested_repeats": repeat,
@@ -279,15 +248,17 @@ def run_model_trials(
                 "tokens": 0,
                 "gateway_tokens": None,
                 "duration_seconds": 0,
-                "dsh_exit_code": None,
+                "harness_exit_code": None,
                 "final_answer": "",
                 "trace_id": telemetry.trace_id(span),
                 "budget_exceeded": None,
                 "aborted": False,
-                **raw,
+                **upgrade_record(raw),
             }
+            record["harness"] = harness_name
+            record["harness_version"] = harness_version
             record["trace_id"] = telemetry.trace_id(span)
-            safe_record = cast(dict[str, object], _redact(record, upstream_key))
+            safe_record = cast(dict[str, object], redact(record, active_harness.secrets))
             artifacts_value = safe_record.get("artifacts")
             artifacts = (
                 cast(list[dict[str, object]], artifacts_value)
@@ -360,6 +331,8 @@ def run_model_trials(
                     _aborted_trial(
                         run_id=active_run_id,
                         task=task,
+                        harness=harness_name,
+                        harness_version=harness_version,
                         model=model,
                         repeat_number=repeat_number,
                         requested_repeats=repeat,
@@ -374,6 +347,8 @@ def run_model_trials(
                         task_id=task.id,
                         suite=task.suite,
                         area=task.area,
+                        harness=harness_name,
+                        harness_version=harness_version,
                         model=model,
                         repeat=repeat_number,
                     ) as span:
@@ -388,7 +363,7 @@ def run_model_trials(
 
     records = [record for group in cell_records for record in group]
     summaries = [
-        _cell_summary(task.id, model, cell_records[index], repeat)
+        _cell_summary(task.id, harness_name, model, cell_records[index], repeat)
         for index, (task, model) in enumerate(cells)
     ]
     task_status: list[dict[str, object]] = []
@@ -410,6 +385,8 @@ def run_model_trials(
         "started_at": started_at.isoformat(),
         "finished_at": datetime.now(UTC).isoformat(),
         "mode": "model",
+        "harness": harness_name,
+        "harness_version": harness_version,
         "repeat": repeat,
         "jobs": jobs,
         "models": models,
@@ -420,7 +397,7 @@ def run_model_trials(
         "cells": summaries,
         "trials": records,
     }
-    safe_summary = cast(dict[str, object], _redact(summary, upstream_key))
+    safe_summary = cast(dict[str, object], redact(summary, active_harness.secrets))
     runs = output / "runs"
     runs.mkdir(parents=True, exist_ok=True)
     path = runs / f"{active_run_id}.json"
@@ -436,7 +413,8 @@ def run_model_trials(
 def print_model_summary(summary: dict[str, object], path: Path) -> None:
     print(f"Agent eval model run {summary['run_id']}")
     print(
-        "Task                 Model                 Pass rate       Pass^k  Calls  Tokens  Seconds"
+        "Task                 Harness  Model                 "
+        "Pass rate       Pass^k  Calls  Tokens  Seconds"
     )
     cells = summary.get("cells")
     if isinstance(cells, list):
@@ -446,6 +424,7 @@ def print_model_summary(summary: dict[str, object], path: Path) -> None:
                 continue
             task_id = str(cell.get("task_id", ""))
             model = str(cell.get("model", ""))
+            harness = harness_of(cell)
             completed_value = cell.get("completed_trials")
             completed = completed_value if isinstance(completed_value, int) else 0
             passed_value = cell.get("pass_count")
@@ -458,7 +437,7 @@ def print_model_summary(summary: dict[str, object], path: Path) -> None:
             tokens = cell.get("median_tokens")
             seconds = cell.get("median_duration_seconds")
             print(
-                f"{task_id:<20} {model:<21} {pass_rate:<15} {pass_k:<7} "
+                f"{task_id:<20} {harness:<8} {model:<21} {pass_rate:<15} {pass_k:<7} "
                 f"{calls if calls is not None else '-'!s:>5} "
                 f"{tokens if tokens is not None else '-'!s:>7} "
                 f"{seconds if seconds is not None else '-'!s:>8}"
@@ -472,23 +451,11 @@ def print_model_summary(summary: dict[str, object], path: Path) -> None:
     print(f"JSON summary: {path}")
 
 
-def _model_env(
-    *, gateway_url: str, upstream_key: str, model: str, token_budget: int
-) -> dict[str, str]:
-    return {
-        "GARDEN_AGENT_MODEL_UPSTREAM_URL": gateway_url,
-        "GARDEN_AGENT_MODEL_API_KEY": upstream_key,
-        "GARDEN_AGENT_MODEL_MODELS": model,
-        "GARDEN_AGENT_MODEL_DEFAULT": model,
-        "GARDEN_AGENT_MODEL_TOKENS_PER_DAY": str(token_budget + 1),
-    }
-
-
-def _redact_log(path: Path, upstream_key: str) -> None:
-    if not upstream_key or not path.exists():
+def _redact_log(path: Path, secrets: tuple[str, ...]) -> None:
+    if not secrets or not path.exists():
         return
     content = path.read_text(encoding="utf-8", errors="replace")
-    path.write_text(content.replace(upstream_key, "[REDACTED]"), encoding="utf-8")
+    path.write_text(str(redact(content, secrets)), encoding="utf-8")
 
 
 def _upload_receipt(api_url: str, session: str, path: Path) -> str:
@@ -801,13 +768,12 @@ def run_model_trial(
     repeat: int,
     logins: dict[str, str],
     environ: dict[str, str],
-    gateway_url: str,
-    upstream_key: str,
+    harness: Harness,
     embedder: str = "none",
     output: Path,
     keep_failed: bool,
 ) -> dict[str, object]:
-    """Run one real dsh trial in its own cloned database and sealed home."""
+    """Run one real model trial in its own cloned database and sealed home."""
     started = time.monotonic()
     db_suffix = hashlib.sha256(trial_id.encode()).hexdigest()[:12]
     db_tag = runner.run_db_tag(run_id)
@@ -831,9 +797,7 @@ def run_model_trial(
     try:
         runner.new_database(database, template=runner.TEMPLATE_DB)
         db_created = True
-        model_env = _model_env(
-            gateway_url=gateway_url,
-            upstream_key=upstream_key,
+        model_env = harness.trial_api_env(
             model=model,
             token_budget=(
                 task.budget_tokens if task.budget_tokens is not None else DEFAULT_BUDGET_TOKENS
@@ -861,15 +825,18 @@ def run_model_trial(
                     task.asking_person,
                     f"garden-eval-{task.id}",
                 )
-            command, dsh_env = prepare_dsh(
-                task,
-                portal_url=api_url,
-                model=model,
-                acting_token=acting_token,
-                home=temp / "home",
-                workspace=workspace,
-                environ=environ,
-                traceparent=EvalTelemetry.traceparent(),
+            write_trial_files(task, workspace)
+            launch = harness.prepare(
+                TrialSetup(
+                    task=task,
+                    model=model,
+                    portal_url=api_url,
+                    acting_token=acting_token,
+                    home=temp / "home",
+                    workspace=workspace,
+                    environ=environ,
+                    traceparent=EvalTelemetry.traceparent(),
+                )
             )
             if "acting_subject" in logins and task.id == "which-budget-line-is-over":
                 _setup_variance_fixture(api_url, database, acting_token, workspace)
@@ -887,10 +854,9 @@ def run_model_trial(
                 else None
             )
             try:
-                result = run_dsh(
-                    command,
+                result = run_harness(
+                    launch,
                     cwd=workspace,
-                    env=dsh_env,
                     budget_tool_calls=(
                         task.budget_tool_calls
                         if task.budget_tool_calls is not None
@@ -906,7 +872,6 @@ def run_model_trial(
                         if task.budget_tokens is not None
                         else DEFAULT_BUDGET_TOKENS
                     ),
-                    upstream_key=upstream_key,
                 )
             finally:
                 stop_companion.set()
@@ -920,10 +885,10 @@ def run_model_trial(
             budget_exceeded = result.budget_exceeded
             if result.stderr:
                 with log_path.open("a", encoding="utf-8") as log:
-                    log.write("dsh stderr:\n")
+                    log.write(f"{harness.name} stderr:\n")
                     log.write(result.stderr)
             try:
-                gateway_tokens = runner.gateway_usage_total(api_url, acting_token)
+                gateway_tokens = harness.gateway_tokens(api_url, acting_token)
             except Exception as failure:
                 gateway_usage_error = str(failure)
             artifacts = collect_trial_artifacts(
@@ -941,7 +906,7 @@ def run_model_trial(
                 reference=False,
             )
     except Exception as failure:
-        error = f"Trial setup or dsh execution failed: {failure}"
+        error = f"Trial setup or {harness.name} execution failed: {failure}"
         graders = [GraderResult(grader.id, "fail", error) for grader in task.graders]
     finally:
         try:
@@ -965,7 +930,7 @@ def run_model_trial(
                 if error is None:
                     error = f"Trial database cleanup failed: {failure}"
                 passed = False
-        _redact_log(log_path, upstream_key)
+        _redact_log(log_path, harness.secrets)
 
     grader_failures = [result.reason for result in graders if result.verdict != "pass"]
     if budget_exceeded is not None:
@@ -973,7 +938,7 @@ def run_model_trial(
     elif error is not None:
         failure_reason = error
     elif exit_code != 0:
-        failure_reason = f"dsh exited with code {exit_code}."
+        failure_reason = f"{harness.name} exited with code {exit_code}."
     elif grader_failures:
         failure_reason = " ".join(grader_failures)
     else:
@@ -990,6 +955,7 @@ def run_model_trial(
         "task_id": task.id,
         "suite": task.suite,
         "area": task.area,
+        "harness": harness.name,
         "model": model,
         "repeat": repeat,
         "passed": passed,
@@ -1005,7 +971,7 @@ def run_model_trial(
         "gateway_tokens": gateway_tokens,
         "gateway_usage_error": gateway_usage_error,
         "duration_seconds": round(time.monotonic() - started, 3),
-        "dsh_exit_code": exit_code,
+        "harness_exit_code": exit_code,
         "final_answer": answer,
         "budget_exceeded": budget_exceeded,
         "aborted": False,
@@ -1022,6 +988,7 @@ def run_real_model_eval(
     tasks: list[EvalTask],
     *,
     selected_model: str | None = None,
+    harness_name: str = DEFAULT_HARNESS,
     repeat: int = 3,
     jobs: int = 2,
     keep_failed: bool = False,
@@ -1029,7 +996,7 @@ def run_real_model_eval(
 ) -> tuple[dict[str, object], Path]:
     """Validate local prerequisites, prepare the seeded template and run model trials."""
     env = dict(os.environ if environ is None else environ)
-    upstream_url, upstream_key, configured_models = eval_gateway(env)
+    harness = create_harness(harness_name, env)
     safe_env = {name: value for name, value in env.items() if name != "GARDEN_EVAL_UPSTREAM_KEY"}
     if repeat < 1 or jobs < 1:
         raise StepFailed("Repeat and jobs must both be positive integers.")
@@ -1041,19 +1008,8 @@ def run_real_model_eval(
         for budget in (task.budget_tool_calls, task.budget_seconds, task.budget_tokens)
     ):
         raise StepFailed("Task budgets must be positive integers.")
-    if selected_model is not None:
-        if selected_model not in configured_models:
-            raise StepFailed("The selected model is not listed in GARDEN_EVAL_MODELS.")
-        models = [selected_model]
-    else:
-        models = configured_models
-    missing = runner.prereqs_missing(safe_env)
-    if shutil.which("node", path=safe_env.get("PATH")) is None:
-        missing.append("Node.js is not installed; dsh requires Node.js on PATH")
-    if installed_dsh_entry(safe_env) is None:
-        missing.append(
-            "dsh is not installed; install Garden's dsh bundle before running model evals"
-        )
+    models = harness.models(selected_model)
+    missing = runner.prereqs_missing(safe_env) + harness.prerequisites_missing(safe_env)
     if missing:
         raise StepFailed(
             "Missing eval prerequisites:\n" + "\n".join(f"- {item}" for item in missing)
@@ -1085,8 +1041,7 @@ def run_real_model_eval(
             output=output,
             logins=logins,
             environ=safe_env,
-            gateway_url=upstream_url,
-            upstream_key=upstream_key,
+            harness=harness,
             embedder=embedder,
             keep_failed=keep_failed,
         )

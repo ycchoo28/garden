@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import cast
 from xml.etree import ElementTree
 
+from tests.evals.harnesses import DEFAULT_HARNESS, HARNESSES
 from tests.evals.model_trials import print_model_summary, run_real_model_eval
 from tests.evals.registry import TASKS
 from tests.evals.runner import print_summary, run_reference
@@ -125,6 +126,11 @@ def main() -> int:
         help="task id to run; repeat to select several (default: all tasks)",
     )
     parser.add_argument(
+        "--harness",
+        choices=sorted(HARNESSES),
+        help=f"agent harness that runs the model trials (default: {DEFAULT_HARNESS})",
+    )
+    parser.add_argument(
         "--model",
         help="run one model from GARDEN_EVAL_MODELS (default: all configured models)",
     )
@@ -161,6 +167,11 @@ def main() -> int:
         help="write reference results as JUnit XML",
     )
     args = parser.parse_args()
+    if args.reference and args.harness is not None:
+        parser.error(
+            "--harness cannot be combined with --reference: reference trials are scripted "
+            "and run no harness"
+        )
 
     selected, skipped = select_tasks(args.task, no_embedding=args.no_embedding)
     if skipped:
@@ -204,6 +215,7 @@ def main() -> int:
         summary, path = run_real_model_eval(
             selected,
             selected_model=args.model,
+            harness_name=args.harness or DEFAULT_HARNESS,
             repeat=args.repeat,
             jobs=args.jobs,
             keep_failed=args.keep_failed,

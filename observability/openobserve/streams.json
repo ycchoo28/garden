@@ -78,6 +78,14 @@
         "type": "Utf8"
       },
       {
+        "name": "harness",
+        "type": "Utf8"
+      },
+      {
+        "name": "harness_version",
+        "type": "Utf8"
+      },
+      {
         "name": "graders",
         "type": "Utf8"
       },

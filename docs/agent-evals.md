@@ -1,7 +1,7 @@
 # Agent eval design and views
 
 Garden's evals test whether an agent completes a user task through the real Garden API, with the right state and boundaries.
-The eval runner lives under [`agent/tests/evals/`](../agent/tests/evals/README.md), and its decisions are recorded in [ADR 0029](adr/0029-own-agent-eval-system.md), [ADR 0030](adr/0030-agent-trace-contract.md) and [ADR 0031](adr/0031-openobserve-for-evals-and-agent-telemetry.md).
+The eval runner lives under [`agent/tests/evals/`](../agent/tests/evals/README.md), and its decisions are recorded in [ADR 0029](adr/0029-own-agent-eval-system.md), [ADR 0030](adr/0030-agent-trace-contract.md), [ADR 0031](adr/0031-openobserve-for-evals-and-agent-telemetry.md) and [ADR 0034](adr/0034-agent-evals-run-in-several-harnesses.md).
 
 ## Design
 
@@ -33,6 +33,19 @@ flowchart LR
 The trial database is disposable and separate from the developer database.
 Reference runs provide repeatable checks for the task and graders, while real-model runs compare configured models across repeated attempts.
 The terminal output and JSON summary remain available if OpenObserve cannot accept telemetry.
+
+## Harnesses
+
+`just agent-eval --harness <name>` chooses the agent harness that runs the model trials, and the default is `dsh`.
+`--reference` runs scripted solutions and no harness, so it cannot be combined with `--harness`.
+Every model trial records `harness`, `harness_version` and `harness_exit_code` in the run JSON and the eval stream, and the trial span carries `garden.eval.harness` and `garden.eval.harness_version`.
+Cells and pass^k are per task, harness and model.
+Records written before harnesses were recorded are dsh runs, and their `dsh_exit_code` is today's `harness_exit_code`.
+
+### dsh
+
+dsh calls the models in `GARDEN_EVAL_MODELS` through the trial API's model gateway, which forwards to `GARDEN_EVAL_UPSTREAM_URL`.
+The record's `gateway_tokens` is what that gateway counted.
 
 ## OpenObserve comparison grid
 
