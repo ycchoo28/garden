@@ -23,7 +23,8 @@ def _is_date_time(value: object) -> bool:
     return not isinstance(value, str) or datetime.fromisoformat(value).tzinfo is not None
 
 
-def validator(schema: dict[str, Any]) -> Draft202012Validator:
+def validator(schema: dict[str, Any]) -> Any:
+    # Any, because jsonschema ships no types.
     return Draft202012Validator(schema, format_checker=_formats)
 
 
@@ -31,9 +32,9 @@ class _CheckResults:
     def __init__(self, app: ASGIApp, built: FastAPI) -> None:
         self._app = app
         self._built = built
-        self._routes: list[tuple[str, re.Pattern[str], Draft202012Validator | None]] | None = None
+        self._routes: list[tuple[str, re.Pattern[str], Any]] | None = None
 
-    def _validator(self, scope: Scope) -> Draft202012Validator | None:
+    def _validator(self, scope: Scope) -> Any:
         if self._routes is None:
             contract = self._built.openapi()
             permissions = frozenset(
@@ -71,7 +72,7 @@ class _CheckResults:
         if scope["type"] != "http":
             await self._app(scope, receive, send)
             return
-        found: Draft202012Validator | None = None
+        found: Any = None
         body = bytearray()
 
         async def check(message: Message) -> None:
