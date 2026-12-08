@@ -7,6 +7,7 @@ generated config and its event parser.
 
 from __future__ import annotations
 
+import getpass
 import re
 import shutil
 import subprocess
@@ -117,6 +118,15 @@ def provider_error(status: int | None, message: str, *, name: str) -> HarnessErr
         return HarnessError(f"model refused: {detail}", infrastructure=True, stops_run=True)
     # A request the agent's own work made too large or malformed.
     return HarnessError(detail, infrastructure=status not in (400, 413, 422))
+
+
+def paste_secret(prompt: str) -> str:
+    """Read a credential without showing it. A terminal may have wrapped it with spaces."""
+    entered = getpass.getpass(f"{prompt}: ") if sys.stdin.isatty() else sys.stdin.readline()
+    value = "".join(entered.split())
+    if not value:
+        raise StepFailed("Nothing was entered.")
+    return value
 
 
 class NativeHarness(ABC):

@@ -12,3 +12,8 @@ Session ids and paths are replaced.
 | `claude/login_refused.jsonl` | Claude Code 2.1.339 | A question with no tools; the scripted API answered 401. |
 | `claude/rate_limited.jsonl` | Claude Code 2.1.339 | The same, answered 429 until the command line gave up. |
 | `claude/credit_exhausted.jsonl` | Claude Code 2.1.339 | The same, answered 400 with a low credit balance message. |
+| `codex/tool_call_and_answer.jsonl` | Codex 0.172.0, `exec --json` | A sandboxed trial against a scripted Responses API: one Garden tool call, then an answer. |
+| `codex/login_refused.jsonl` | Codex 0.172.0 | A question with no tools; the scripted API answered 401. |
+| `codex/rate_limited.jsonl` | Codex 0.172.0 | The same, answered 429. |
+| `codex/usage_limit.jsonl` | Codex 0.172.0 | The same, answered 429 with `usage_limit_reached`. |
+| `codex/outage.jsonl` | Codex 0.172.0 | The same, answered 503. |

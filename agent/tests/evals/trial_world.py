@@ -19,9 +19,11 @@ import pytest
 from tests.evals import model_trials
 from tests.evals.grading import GraderResult
 from tests.evals.harnesses.base import HarnessEvent, Launch, TrialSetup
-from tests.evals.harnesses.claude import ClaudeEvents, ClaudeHarness
+from tests.evals.harnesses.claude import ClaudeHarness
+from tests.evals.harnesses.codex import CodexHarness
 from tests.evals.harnesses.dsh import DshHarness
 from tests.evals.harnesses.logins import LOGIN_DIR_ENV
+from tests.evals.harnesses.native import NativeHarness, TurnSpec
 from tests.evals.task_types import EvalTask
 from tests.shared.stack import Services
 
@@ -157,8 +159,8 @@ def fake_trial_world(
     monkeypatch.setattr(model_trials, "collect_trial_artifacts", no_artifacts)
 
 
-class ReplayClaude(ClaudeHarness):
-    """The Claude Code adapter with the real process replaced by a replayed stream per trial."""
+class ReplayNative(NativeHarness):
+    """A native adapter with the real process replaced by a replayed stream per trial."""
 
     trial_parent = None
 
@@ -168,19 +170,29 @@ class ReplayClaude(ClaudeHarness):
         streams: dict[int, Sequence[str]],
         *,
         hang: dict[int, float] | None = None,
+        effort: str | None = None,
     ) -> None:
-        super().__init__(environ={LOGIN_DIR_ENV: str(login_dir)}, effort="medium")
+        super().__init__(environ={LOGIN_DIR_ENV: str(login_dir)}, effort=effort)
         self.streams = streams
         self.hang = hang or {}
         self.prepared: list[TrialSetup] = []
 
     def version(self) -> str:
-        return "2.1.339"
+        return "1.2.3"
 
     def prepare(self, setup: TrialSetup) -> Launch:
         number = len(self.prepared) + 1
         self.prepared.append(setup)
+        spec = TurnSpec(setup.model, self.effort, setup.task.prompt, setup.home)
         launch = replay_launch(
-            setup, self.streams[number], ClaudeEvents(), hang=self.hang.get(number, 0)
+            setup, self.streams[number], self.turn(spec).parse, hang=self.hang.get(number, 0)
         )
         return replace(launch, mcp_servers=frozenset({"garden"}))
+
+
+class ReplayClaude(ReplayNative, ClaudeHarness):
+    pass
+
+
+class ReplayCodex(ReplayNative, CodexHarness):
+    pass

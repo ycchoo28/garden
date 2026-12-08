@@ -9,6 +9,7 @@ from collections.abc import Callable
 
 from tests.evals.harnesses.base import Harness
 from tests.evals.harnesses.claude import ClaudeHarness
+from tests.evals.harnesses.codex import CodexHarness
 from tests.evals.harnesses.dsh import DshHarness
 from tests.evals.harnesses.native import NativeHarness
 
@@ -17,6 +18,7 @@ DEFAULT_HARNESS = DshHarness.name
 # The harnesses with a login of their own, which `just agent-eval-login` creates.
 LOGIN_HARNESSES: dict[str, type[NativeHarness]] = {
     ClaudeHarness.name: ClaudeHarness,
+    CodexHarness.name: CodexHarness,
 }
 
 

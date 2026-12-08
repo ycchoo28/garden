@@ -47,6 +47,7 @@ Records written before harnesses were recorded are dsh runs, and their `dsh_exit
 | --- | --- | --- | --- |
 | `dsh` (default) | dsh | `GARDEN_EVAL_MODELS`, through Garden's model gateway | any |
 | `claude` | Claude Code | `--model` with a full ID, with its own eval login | Linux and WSL |
+| `codex` | Codex | `--model` with a full ID, with its own eval login | Linux and WSL |
 
 `dsh` is Garden's own agent path.
 The others are native harnesses: each calls its provider itself, with its own login and models, and reaches Garden only through `garden mcp`.
@@ -61,11 +62,14 @@ A native harness runs with a login of its own, never your everyday one:
 ```bash
 just agent-eval-login claude            # a subscription, through `claude setup-token`
 just agent-eval-login claude --api-key  # or an Anthropic API key
+just agent-eval-login codex             # sign in with a device code
+just agent-eval-login codex --api-key   # or an OpenAI API key
 ```
 
 The command asks one short question with the new login and saves it only if that works.
 Logins live in `~/.config/garden-evals/logins` (`GARDEN_EVAL_LOGIN_DIR` moves them, outside the repository), readable only by you.
 Their values are removed from records, logs and recorded streams.
+A login that is a credential file is lent to one trial at a time, and the file the harness rewrote is saved back, also after a killed run.
 A run without a login stops before the first trial and prints the login command, and every run first asks each model one short question.
 CI has no logins and runs no native harness.
 
@@ -150,6 +154,23 @@ The gateway answers 502 for every upstream refusal, so after such a trial the ru
 Claude Code runs headless with `--output-format=stream-json`, a trial `CLAUDE_CONFIG_DIR`, only the generated MCP config, no settings sources, skills or saved session.
 Tokens are input, cache writes, cache reads and output, reported per model message, so the token budget acts during a turn.
 It lists its MCP servers when it starts, so every trial is verified.
+
+## The codex harness
+
+`codex exec --json` with a generated `config.toml` in the trial's `CODEX_HOME`, no saved session, and web search, project instructions, skills, subagents and account features off.
+Trial folders are under `/var/tmp`, because Codex will not set itself up under the system temp folder.
+It runs one job at a time, because it replaces its refresh token and the old one then stops working.
+
+- **Tokens** are input and output; cached input and reasoning are already inside them. They are reported once, when the turn completes, so the token budget acts only then. A turn that is stopped or fails has unknown tokens.
+- **Cost** is not reported.
+- **MCP servers** are not listed, so `mcp_verified` is false. A call to any other server ends the trial as an infrastructure error.
+
+```bash
+just agent-eval-login codex
+GARDEN_EVAL_JUDGE=claude just agent-eval --harness codex --model gpt-6-luna --effort medium \
+  --repeat 1 --task draft-one-receipt --task withdraw-claim-approved \
+  --task withdraw-claim-denied --task knowledge-hotel-limit
+```
 
 ## OpenObserve comparison grid
 

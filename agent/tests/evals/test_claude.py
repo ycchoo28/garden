@@ -42,7 +42,7 @@ def _run(
         run_id="run-test",
         output=tmp_path / "output",
         logins={"acting": "acting-token", "grader": "grader-token"},
-        harness=ReplayClaude(tmp_path / "logins", streams, hang=hang),
+        harness=ReplayClaude(tmp_path / "logins", streams, hang=hang, effort="medium"),
     )
     return summary, cast(list[dict[str, object]], summary["trials"])
 
@@ -69,7 +69,7 @@ def test_a_recorded_turn_is_graded_and_recorded(
 
     trial = trials[0]
     assert trial["outcome"] == outcome
-    assert (trial["harness"], trial["harness_version"]) == ("claude", "2.1.339")
+    assert (trial["harness"], trial["harness_version"]) == ("claude", "1.2.3")
     assert (trial["model"], trial["effort"]) == ("claude-haiku-5-5", "medium")
     assert (trial["tool_calls"], trial["tokens"], trial["mcp_verified"]) == (1, 270, True)
     assert cast(float, trial["cost_usd"]) > 0

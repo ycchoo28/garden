@@ -11,11 +11,9 @@ closing `result` event corrects the total.
 
 from __future__ import annotations
 
-import getpass
 import json
 import re
 import subprocess
-import sys
 import tempfile
 from typing import cast
 
@@ -36,6 +34,7 @@ from tests.evals.harnesses.native import (
     NativeHarness,
     Turn,
     TurnSpec,
+    paste_secret,
     provider_error,
 )
 from tests.shared.transcript import StepFailed
@@ -204,7 +203,7 @@ class ClaudeHarness(NativeHarness):
 
     def create_login(self, *, api_key: bool) -> Login:
         if api_key:
-            return Login(env={"ANTHROPIC_API_KEY": _paste("Paste the Anthropic API key")})
+            return Login(env={"ANTHROPIC_API_KEY": paste_secret("Paste the Anthropic API key")})
         program = self._program()
         if program is None:
             raise StepFailed("claude is not installed.")
@@ -218,16 +217,7 @@ class ClaudeHarness(NativeHarness):
                 },
                 check=False,
             )
-        token = _paste("Paste the token that `claude setup-token` printed")
+        token = paste_secret("Paste the token that `claude setup-token` printed")
         if not token.startswith("sk-ant-oat"):
             raise StepFailed("That is not a setup token: it should start with sk-ant-oat.")
         return Login(env={"CLAUDE_CODE_OAUTH_TOKEN": token})
-
-
-def _paste(prompt: str) -> str:
-    """Read a credential without showing it. A terminal may have wrapped it with spaces."""
-    entered = getpass.getpass(f"{prompt}: ") if sys.stdin.isatty() else sys.stdin.readline()
-    value = "".join(entered.split())
-    if not value:
-        raise StepFailed("Nothing was entered.")
-    return value

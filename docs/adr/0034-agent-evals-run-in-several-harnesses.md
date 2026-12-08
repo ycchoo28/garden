@@ -30,6 +30,7 @@ To measure those, the same tasks, trial worlds and graders must run in each of t
 - **A file sandbox, with no fallback.** A native harness runs in bubblewrap, which hides the developer's home and the repository.
   An environment allowlist, a check before launch and the harness's own list of loaded MCP servers keep personal configuration out.
   The sandbox is not a network boundary, because the harness must reach its provider.
+- **Verified or not, never assumed.** Where a command line does not list the MCP servers it loaded, the record says the trial is unverified.
 
 ## Consequences
 
