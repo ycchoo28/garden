@@ -55,6 +55,12 @@ def _endpoint(environ: Mapping[str, str], signal: str) -> str | None:
     return None
 
 
+def trace_export(environ: Mapping[str, str]) -> tuple[str, dict[str, str]] | None:
+    """Where this run's spans go and the headers that send needs, if they go anywhere."""
+    endpoint = _endpoint(environ, "TRACES")
+    return None if endpoint is None else (endpoint, _headers(environ, "TRACES"))
+
+
 class EvalTelemetry:
     """Collect each trial under a named span and export its record as a correlated log."""
 

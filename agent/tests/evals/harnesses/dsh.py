@@ -21,6 +21,7 @@ from garden.dsh.patch import TOKEN_ENV, render_patch
 from garden.trace_contract import GARDEN_EVAL_TRACEPARENT_ENV
 from tests.evals import runner
 from tests.evals.harnesses.base import (
+    QUOTA_REASON,
     FinalAnswer,
     HarnessError,
     HarnessEvent,
@@ -29,6 +30,8 @@ from tests.evals.harnesses.base import (
     ToolCall,
     TrialSetup,
 )
+from tests.evals.harnesses.environment import base_environment
+from tests.evals.harnesses.isolation import check_no_guidance
 from tests.shared.garden_cli import store_token
 from tests.shared.paths import AGENT_ROOT
 from tests.shared.transcript import StepFailed
@@ -104,11 +107,6 @@ _LOGIN_CODES = frozenset({"AUTH", "MISSING_CREDENTIAL", "INVALID_CREDENTIAL"})
 _QUOTA_CODES = frozenset({"QUOTA", "ACCOUNT_QUOTA"})
 _PROVIDER_CODES = frozenset({"RATE_LIMIT", "SERVER", "STREAM_CLOSED", "TIMEOUT", "TRANSPORT"})
 _INFRASTRUCTURE_CODES = _PROVIDER_CODES | {"INVALID_CONFIG", "NO_ADAPTER", "UNKNOWN_MODEL"}
-_QUOTA_REASON = re.compile(
-    r"insufficient[ _-]+(quota|balance|credit|funds)|exceeded your current quota"
-    r"|(quota|usage limit|credit balance)[ \w]{0,20}(exceeded|exhausted|reached|too low)",
-    re.IGNORECASE,
-)
 
 
 def request_error(code: str, message: str) -> HarnessError:
@@ -182,6 +180,10 @@ def installed_dsh_entry(environ: dict[str, str]) -> Path | None:
 class DshHarness:
     name = "dsh"
     disables_web_tools = True
+    effort: str | None = None
+    default_jobs = 2
+    max_jobs: int | None = None
+    trial_parent: Path | None = None
 
     def __init__(
         self,
@@ -197,7 +199,9 @@ class DshHarness:
         self.environ = {} if environ is None else environ
 
     @classmethod
-    def from_environment(cls, environ: dict[str, str]) -> DshHarness:
+    def from_environment(cls, environ: dict[str, str], effort: str | None = None) -> DshHarness:
+        if effort is not None:
+            raise StepFailed("dsh takes no --effort: its models are routed through the gateway.")
         gateway_url, upstream_key, models = eval_gateway(environ)
         return cls(
             gateway_url=gateway_url,
@@ -210,12 +214,15 @@ class DshHarness:
     def secrets(self) -> tuple[str, ...]:
         return (self.upstream_key,) if self.upstream_key else ()
 
-    def models(self, selected: str | None) -> list[str]:
-        if selected is None:
+    def models(self, selected: list[str] | None) -> list[str]:
+        if not selected:
             return list(self.configured_models)
-        if selected not in self.configured_models:
+        if any(model not in self.configured_models for model in selected):
             raise StepFailed("The selected model is not listed in GARDEN_EVAL_MODELS.")
-        return [selected]
+        return list(dict.fromkeys(selected))
+
+    def check(self, models: list[str]) -> None:
+        """The gateway's upstream needs no check of its own: the first trial tells."""
 
     def prerequisites_missing(self, environ: dict[str, str]) -> list[str]:
         missing: list[str] = []
@@ -277,9 +284,7 @@ class DshHarness:
         )
         garden_launcher.chmod(0o700)
 
-        child_env = {
-            name: value for name, value in setup.environ.items() if not name.startswith("GARDEN_")
-        }
+        child_env = base_environment(setup.environ)
         child_env.update(
             {
                 "HOME": str(home),
@@ -345,6 +350,7 @@ class DshHarness:
         (dsh_home / "cordis.patch.yml").write_text(
             yaml.safe_dump(patch, sort_keys=False), encoding="utf-8"
         )
+        check_no_guidance(setup.workspace, home)
         return Launch(
             command=[node, str(entry), "--profile", "headless", "--json", setup.task.prompt],
             env=child_env,
@@ -389,7 +395,7 @@ class DshHarness:
                 infrastructure=True,
                 stops_run=True,
             )
-        if status == 402 or _QUOTA_REASON.search(reason):
+        if status == 402 or QUOTA_REASON.search(reason):
             return HarnessError(
                 f"quota exhausted: the eval upstream answered HTTP {status}",
                 infrastructure=True,

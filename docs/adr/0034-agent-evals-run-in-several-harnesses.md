@@ -25,7 +25,16 @@ To measure those, the same tasks, trial worlds and graders must run in each of t
 - **Independent judge.** A run with judged tasks names its judge before the first trial and never borrows the tested model's gateway or default model.
   A judge of the tested model's family is refused unless the developer opts out, and the trial record says that they did.
 
+- **Native harnesses** call their own provider and reach Garden only through its MCP server.
+  They need a full model ID and an eval login that is separate from the developer's own and kept outside the repository.
+- **A file sandbox, with no fallback.** A native harness runs in bubblewrap, which hides the developer's home and the repository.
+  An environment allowlist, a check before launch and the harness's own list of loaded MCP servers keep personal configuration out.
+  The sandbox is not a network boundary, because the harness must reach its provider.
+
 ## Consequences
+
+- Native trials run on Linux and WSL only.
+- A native trace has no model request spans.
 
 - Adding a harness is one module and one registry entry.
 - Results from different harnesses are not one population: a harness brings its own system prompt, tool loop and token accounting.

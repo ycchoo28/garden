@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from tests.evals import run
+from tests.evals.harnesses.dsh import DshHarness
 from tests.evals.registry import TASKS
 from tests.evals.task_types import EvalTask
 from tests.evals.tasks import DRAFT_ONE_RECEIPT
@@ -45,7 +46,7 @@ def test_cli_passes_selected_tasks_model_repeat_and_jobs_to_real_model_run(
 
     assert run.main() == 0
     assert captured["tasks"] == [DRAFT_ONE_RECEIPT]
-    assert captured["selected_model"] == "fake-model"
+    assert captured["selected_models"] == ["fake-model"]
     assert captured["repeat"] == 4
     assert captured["jobs"] == 3
 
@@ -65,7 +66,9 @@ def test_cli_positive_repeat_and_jobs_defaults_are_three_and_two(
 
     assert run.main() == 0
     assert captured["repeat"] == 3
-    assert captured["jobs"] == 2
+    # Left to the harness, and dsh's is two.
+    assert captured["jobs"] is None
+    assert DshHarness.default_jobs == 2
 
 
 def test_cli_reference_mode_keeps_the_scripted_runner(

@@ -37,6 +37,9 @@ The adapter implements the `Harness` protocol in [`harnesses/base.py`](harnesses
 The process group, budgets, loop findings, output capture and cleanup are shared in [`harnesses/process.py`](harnesses/process.py), so an adapter has none of them.
 Nothing outside the registry may branch on a harness name.
 
+A native harness subclasses `NativeHarness` in `harnesses/native.py`, which gives it the eval login, the sandbox, the isolation check and Garden's MCP server.
+The adapter adds its model ID check, its command line and generated config (`turn`), its login flow and its event parser, and joins `LOGIN_HARNESSES`.
+
 ## Add a task
 
 Scaffold a new task and unit test with:

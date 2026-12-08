@@ -10,6 +10,7 @@ import sys
 import threading
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -18,7 +19,9 @@ import pytest
 from tests.evals import model_trials
 from tests.evals.grading import GraderResult
 from tests.evals.harnesses.base import HarnessEvent, Launch, TrialSetup
+from tests.evals.harnesses.claude import ClaudeEvents, ClaudeHarness
 from tests.evals.harnesses.dsh import DshHarness
+from tests.evals.harnesses.logins import LOGIN_DIR_ENV
 from tests.evals.task_types import EvalTask
 from tests.shared.stack import Services
 
@@ -152,3 +155,32 @@ def fake_trial_world(
     monkeypatch.setattr(model_trials.runner, "grade_task", grade)
     monkeypatch.setattr(model_trials, "snapshot_claims", no_claims)
     monkeypatch.setattr(model_trials, "collect_trial_artifacts", no_artifacts)
+
+
+class ReplayClaude(ClaudeHarness):
+    """The Claude Code adapter with the real process replaced by a replayed stream per trial."""
+
+    trial_parent = None
+
+    def __init__(
+        self,
+        login_dir: Path,
+        streams: dict[int, Sequence[str]],
+        *,
+        hang: dict[int, float] | None = None,
+    ) -> None:
+        super().__init__(environ={LOGIN_DIR_ENV: str(login_dir)}, effort="medium")
+        self.streams = streams
+        self.hang = hang or {}
+        self.prepared: list[TrialSetup] = []
+
+    def version(self) -> str:
+        return "2.1.339"
+
+    def prepare(self, setup: TrialSetup) -> Launch:
+        number = len(self.prepared) + 1
+        self.prepared.append(setup)
+        launch = replay_launch(
+            setup, self.streams[number], ClaudeEvents(), hang=self.hang.get(number, 0)
+        )
+        return replace(launch, mcp_servers=frozenset({"garden"}))

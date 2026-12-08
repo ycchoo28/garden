@@ -5,8 +5,9 @@ The eval runner lives under [`agent/tests/evals/`](../agent/tests/evals/README.m
 
 ## Design
 
-Each attempt runs in its own trial world, based on a seeded database clone, an API process, an Agent login and an isolated dsh home and workspace.
-Model trials use dsh and the configured model gateway; reference trials use scripted solutions against the same tools and trial API.
+Each attempt runs in its own trial world, based on a seeded database clone, an API process, an Agent login and an isolated harness home and workspace.
+Model trials run in an agent harness ([Harnesses](#harnesses)); reference trials use scripted solutions against the same tools and trial API.
+The diagram shows the default harness, dsh.
 Graders check the API state, answer constraints or knowledge answer, then the runner writes a JSON record and sends logs and traces to OpenObserve when it is available.
 
 ```mermaid
@@ -42,6 +43,48 @@ Every model trial records `harness`, `harness_version` and `harness_exit_code` i
 Cells and pass^k are per task, harness and model.
 Records written before harnesses were recorded are dsh runs, and their `dsh_exit_code` is today's `harness_exit_code`.
 
+| `--harness` | Command line | Models | Platform |
+| --- | --- | --- | --- |
+| `dsh` (default) | dsh | `GARDEN_EVAL_MODELS`, through Garden's model gateway | any |
+| `claude` | Claude Code | `--model` with a full ID, with its own eval login | Linux and WSL |
+
+`dsh` is Garden's own agent path.
+The others are native harnesses: each calls its provider itself, with its own login and models, and reaches Garden only through `garden mcp`.
+`--model` may be repeated to compare several models, and a native harness refuses an alias such as `sonnet`, because it moves.
+`--effort` sets the reasoning effort where the harness takes one.
+A native harness runs one job at a time unless `--jobs` says more.
+
+## Eval logins
+
+A native harness runs with a login of its own, never your everyday one:
+
+```bash
+just agent-eval-login claude            # a subscription, through `claude setup-token`
+just agent-eval-login claude --api-key  # or an Anthropic API key
+```
+
+The command asks one short question with the new login and saves it only if that works.
+Logins live in `~/.config/garden-evals/logins` (`GARDEN_EVAL_LOGIN_DIR` moves them, outside the repository), readable only by you.
+Their values are removed from records, logs and recorded streams.
+A run without a login stops before the first trial and prints the login command, and every run first asks each model one short question.
+CI has no logins and runs no native harness.
+
+## Isolation
+
+A trial must not pick up your instructions, skills, memory, MCP servers or keys.
+
+- **Sandbox.** A native harness runs inside bubblewrap (`sudo apt-get install bubblewrap`).
+  The trial's home and workspace are writable, and the system, the harness installation and the Garden agent package are read-only.
+  The rest of your home, the repository, the tasks and their graders do not exist inside it.
+  It protects files and is not a network boundary.
+  There is no unsandboxed fallback, so inside it the harness's own permission prompts are off.
+- **Environment.** Every harness, dsh included, gets an allowlist: `PATH`, locale, time zone and proxy settings, plus what its adapter sets.
+- **Before launch.** The run refuses a trial where an instruction or skill file is discoverable, or where a generated home holds a file the adapter did not write.
+- **MCP servers.** The harness must load Garden's server and nothing else.
+  A trial that loads anything else is stopped as an infrastructure error, and the record's `mcp_verified` says whether the harness listed its servers.
+- **Web tools** are always off in a native trial.
+  The shell and file tools stay, inside the sandbox, and using any tool that is not Garden's is recorded as a finding.
+
 ## The judge
 
 Some tasks grade the final answer with a language model, the judge.
@@ -50,9 +93,20 @@ Reference mode uses the scripted judges in the tasks and needs none of these set
 
 | Setting | Meaning |
 | --- | --- |
+| `GARDEN_EVAL_JUDGE` | `openai` (default) or `claude`. |
 | `GARDEN_EVAL_JUDGE_URL` | Base URL of an OpenAI-compatible API, up to but not including `/chat/completions`. |
 | `GARDEN_EVAL_JUDGE_KEY` | Bearer key for that API. It is removed from every record. |
 | `GARDEN_EVAL_JUDGE_MODEL` | The judge's model ID. |
+
+With `GARDEN_EVAL_JUDGE=claude` the judge is Claude Code with the Claude eval login, in the same sandbox and with no tools.
+It needs no URL or key, its model is `claude-sonnet-5-5` unless `GARDEN_EVAL_JUDGE_MODEL` names another, and its effort is `low` unless `GARDEN_EVAL_JUDGE_EFFORT` says otherwise.
+It is of the same family as a tested Claude model, so such a run needs `--allow-same-family-judge`:
+
+```bash
+GARDEN_EVAL_JUDGE=claude just agent-eval --harness claude --model claude-haiku-5-5 --effort medium \
+  --allow-same-family-judge --repeat 1 --task draft-one-receipt --task withdraw-claim-approved \
+  --task withdraw-claim-denied --task knowledge-hotel-limit
+```
 
 A judge of the same model family as a tested model is refused, so a model never grades its own answers.
 The family is read from the model ID, with or without a provider prefix such as `openai/`.
@@ -64,6 +118,7 @@ A judge that cannot be reached is an infrastructure error, and a judge that answ
 
 A task may set `web_tools_off`.
 The dsh harness then runs without its `web_fetch` and `web_search` tools; its shell tool is not affected.
+Native harnesses never have web tools.
 A harness that cannot switch web tools off refuses the task before the first trial.
 
 ## Reading results
@@ -79,7 +134,9 @@ Every model trial has an outcome kind, in the run JSON, the eval stream and the 
 
 Infrastructure errors are left out of pass rates and counted separately in each cell, and a cell that is missing a verdict never passes pass^k.
 A login failure or an exhausted quota stops the run, the repeats that did not run are recorded as aborted, and the summary says why.
-Token usage a harness did not report is recorded as unknown (`null`), never as zero.
+Token usage a harness did not report is recorded as unknown (`null`), never as zero, and so is `cost_usd`.
+`cost_usd` is the harness's own figure; under a subscription it is an estimate, not a charge.
+Results of different harnesses are not one population: each brings its own system prompt, tool loop and token accounting.
 Every trial that did not pass keeps its raw event stream, with credentials removed, at the record's `stream_path` under `agent/dist/evals/streams/`.
 
 ## The dsh harness
@@ -87,6 +144,12 @@ Every trial that did not pass keeps its raw event stream, with credentials remov
 dsh calls the models in `GARDEN_EVAL_MODELS` through the trial API's model gateway, which forwards to `GARDEN_EVAL_UPSTREAM_URL`.
 The record's `gateway_tokens` is what that gateway counted.
 The gateway answers 502 for every upstream refusal, so after such a trial the runner sends the upstream one tiny request to learn whether the key or the quota is the cause.
+
+## The claude harness
+
+Claude Code runs headless with `--output-format=stream-json`, a trial `CLAUDE_CONFIG_DIR`, only the generated MCP config, no settings sources, skills or saved session.
+Tokens are input, cache writes, cache reads and output, reported per model message, so the token budget acts during a turn.
+It lists its MCP servers when it starts, so every trial is verified.
 
 ## OpenObserve comparison grid
 
@@ -139,6 +202,10 @@ sequenceDiagram
     Trial->>Grader: Check trial state and answer
     Grader-->>Trial: Verdict and reason
 ```
+
+A native harness calls its model itself, so its trace has no gateway spans.
+It has the trial root, the Garden MCP server's tool spans and the API spans, joined by the trace context given to the MCP server.
+The runner forwards the MCP server's spans, so the collector's credentials never enter the sandbox.
 
 In the dashboard's Trials and traces table, open a row's trace link to view the matching trace in OpenObserve.
 The thread view groups the trial root with its correlated gateway and API spans, so a reader can move from a failed verdict to the operations that preceded it.

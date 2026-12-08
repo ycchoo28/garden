@@ -6,13 +6,18 @@ A judged task is never graded by the model that answered it, unless the develope
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
+from tests.evals.claude_judge import ClaudeJudge
+from tests.evals.harnesses.claude import ClaudeHarness
 from tests.evals.knowledge_grading import AnswerJudgeGrader, JudgeModel, OpenAICompatibleJudge
 from tests.evals.task_types import EvalTask
 from tests.shared.transcript import StepFailed
 
 ALLOW_SAME_FAMILY_FLAG = "--allow-same-family-judge"
+CLAUDE_JUDGE_MODEL = "claude-sonnet-5-5"
+CLAUDE_JUDGE_EFFORT = "low"
 
 # Words in a model id that name its family. Anything else is its own family, by its first word.
 _FAMILIES = {
@@ -64,13 +69,43 @@ class Judge:
     # Credentials removed from every record of the run.
     secrets: tuple[str, ...] = ()
     allow_same_family: bool = False
+    # StepFailed, before the first trial, if the judge cannot be reached with its login.
+    check: Callable[[], None] = lambda: None
 
 
 def is_judged(task: EvalTask) -> bool:
     return any(isinstance(grader, AnswerJudgeGrader) for grader in task.graders)
 
 
+def _claude_judge(environ: dict[str, str], allow_same_family: bool) -> Judge:
+    model = environ.get("GARDEN_EVAL_JUDGE_MODEL", "").strip() or CLAUDE_JUDGE_MODEL
+    effort = environ.get("GARDEN_EVAL_JUDGE_EFFORT", "").strip() or CLAUDE_JUDGE_EFFORT
+    harness = ClaudeHarness(environ=environ, effort=effort)
+    harness.check_model(model)
+
+    def check() -> None:
+        missing = harness.prerequisites_missing(environ)
+        if missing:
+            raise StepFailed(
+                "The Claude judge cannot run:\n" + "\n".join(f"- {item}" for item in missing)
+            )
+        harness.check([model])
+
+    return Judge(
+        model=model,
+        client=ClaudeJudge(harness, model),
+        secrets=harness.secrets,
+        allow_same_family=allow_same_family,
+        check=check,
+    )
+
+
 def judge_from_environment(environ: dict[str, str], *, allow_same_family: bool = False) -> Judge:
+    kind = environ.get("GARDEN_EVAL_JUDGE", "").strip() or "openai"
+    if kind == "claude":
+        return _claude_judge(environ, allow_same_family)
+    if kind != "openai":
+        raise StepFailed("GARDEN_EVAL_JUDGE must be `openai` or `claude`.")
     url, key, model = (
         environ.get(f"GARDEN_EVAL_JUDGE_{name}", "").strip() for name in ("URL", "KEY", "MODEL")
     )
@@ -83,7 +118,7 @@ def judge_from_environment(environ: dict[str, str], *, allow_same_family: bool =
         raise StepFailed(
             "This run has judged tasks and needs a judge. Set "
             f"{', '.join(missing)} (an OpenAI-compatible chat model of another family than the "
-            "tested one). See docs/agent-evals.md."
+            "tested one), or GARDEN_EVAL_JUDGE=claude. See docs/agent-evals.md."
         )
     if model == "default":
         raise StepFailed("GARDEN_EVAL_JUDGE_MODEL must name a model, not `default`.")

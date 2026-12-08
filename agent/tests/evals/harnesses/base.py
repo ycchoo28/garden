@@ -6,12 +6,21 @@ The process, the budgets, the loop findings and the output capture are shared, i
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
 from tests.evals.task_types import EvalTask
+
+# What a provider says when an account has nothing left, as opposed to a passing rate limit.
+QUOTA_REASON = re.compile(
+    r"insufficient[ _-]+(quota|balance|credit|funds)|exceeded your current quota"
+    r"|(quota|usage limit|credit balance)[ \w]{0,20}(exceeded|exhausted|reached|too low)"
+    r"|(hit|reached) your [ \w]{0,20}limit",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -25,6 +34,13 @@ class TokenUsage:
     """Tokens one model step used, to add to the trial's total."""
 
     tokens: int
+
+
+@dataclass(frozen=True)
+class Cost:
+    """What the harness says the turn cost, in US dollars."""
+
+    usd: float
 
 
 @dataclass(frozen=True)
@@ -49,7 +65,7 @@ class HarnessError:
     stops_run: bool = False
 
 
-HarnessEvent = ToolCall | TokenUsage | FinalAnswer | McpServers | HarnessError
+HarnessEvent = ToolCall | TokenUsage | Cost | FinalAnswer | McpServers | HarnessError
 
 
 @dataclass(frozen=True)
@@ -62,6 +78,10 @@ class Launch:
     parse: Callable[[str], list[HarnessEvent]]
     # Values removed from everything captured from the process.
     secrets: tuple[str, ...] = ()
+    # The only MCP servers the harness may load. None where the harness is not checked.
+    mcp_servers: frozenset[str] | None = None
+    # Called once the trial is over, before its folder is removed.
+    close: Callable[[], None] = lambda: None
 
 
 @dataclass(frozen=True)
@@ -76,6 +96,8 @@ class TrialSetup:
     workspace: Path
     environ: dict[str, str]
     traceparent: str | None = None
+    run_id: str | None = None
+    trial_id: str | None = None
 
 
 class Harness(Protocol):
@@ -87,12 +109,32 @@ class Harness(Protocol):
         """Credentials this harness holds, removed from every record and log of the run."""
         ...
 
-    def models(self, selected: str | None) -> list[str]:
+    @property
+    def effort(self) -> str | None:
+        """The reasoning effort asked of the model, where the harness takes one."""
+        ...
+
+    @property
+    def default_jobs(self) -> int: ...
+
+    @property
+    def max_jobs(self) -> int | None: ...
+
+    @property
+    def trial_parent(self) -> Path | None:
+        """Where trial folders are made, if not the system temp folder."""
+        ...
+
+    def models(self, selected: list[str] | None) -> list[str]:
         """The models this run uses, or StepFailed saying what is wrong with the choice."""
         ...
 
     def prerequisites_missing(self, environ: dict[str, str]) -> list[str]:
         """What has to be installed or set up before the first trial."""
+        ...
+
+    def check(self, models: list[str]) -> None:
+        """StepFailed, before the first trial, if the login or a model does not work."""
         ...
 
     def version(self) -> str: ...

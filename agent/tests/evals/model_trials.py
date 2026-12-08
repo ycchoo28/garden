@@ -12,6 +12,7 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from contextlib import ExitStack
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import cast
@@ -276,6 +277,9 @@ def run_model_trials(
                 "harness": harness_name,
                 "harness_version": harness_version,
                 "model": model,
+                "effort": active_harness.effort,
+                "mcp_verified": False,
+                "cost_usd": None,
                 "repeat": repeat_number,
                 "requested_repeats": repeat,
                 "passed": False,
@@ -388,6 +392,9 @@ def run_model_trials(
                 failure_reason=reason,
             )
             record.update(_judge_fields(task, judge))
+            record.update(
+                {"effort": active_harness.effort, "mcp_verified": False, "cost_usd": None}
+            )
             records[repeat_number] = record
             with telemetry.trial_span(
                 run_id=active_run_id,
@@ -864,7 +871,12 @@ def run_model_trial(
             ),
         )
         model_env[GEN_AI_CAPTURE_CONTENT_ENV] = "SPAN_ONLY"
-        with tempfile.TemporaryDirectory(prefix=f"garden-eval-{db_suffix}-") as temp_name:
+        with (
+            tempfile.TemporaryDirectory(
+                prefix=f"garden-eval-{db_suffix}-", dir=harness.trial_parent
+            ) as temp_name,
+            ExitStack() as cleanups,
+        ):
             temp = Path(temp_name)
             api_url = runner.start_api(
                 database,
@@ -896,8 +908,11 @@ def run_model_trial(
                     workspace=workspace,
                     environ=environ,
                     traceparent=EvalTelemetry.traceparent(),
+                    run_id=run_id,
+                    trial_id=trial_id,
                 )
             )
+            cleanups.callback(launch.close)
             if "acting_subject" in logins and task.id == "which-budget-line-is-over":
                 _setup_variance_fixture(api_url, database, acting_token, workspace)
             before_workspace = snapshot_workspace(workspace)
@@ -1033,6 +1048,8 @@ def run_model_trial(
         "gateway_usage_error": gateway_usage_error,
         "duration_seconds": round(time.monotonic() - started, 3),
         "harness_exit_code": None if result is None else result.exit_code,
+        "mcp_verified": result is not None and result.mcp_verified,
+        "cost_usd": None if result is None else result.cost_usd,
         "final_answer": answer,
         "stream_path": stream_path,
         "budget_exceeded": None if result is None else result.budget_exceeded,
@@ -1049,30 +1066,34 @@ def run_model_trial(
 def run_real_model_eval(
     tasks: list[EvalTask],
     *,
-    selected_model: str | None = None,
+    selected_models: list[str] | None = None,
     harness_name: str = DEFAULT_HARNESS,
+    effort: str | None = None,
     repeat: int = 3,
-    jobs: int = 2,
+    jobs: int | None = None,
     keep_failed: bool = False,
     allow_same_family_judge: bool = False,
     environ: dict[str, str] | None = None,
 ) -> tuple[dict[str, object], Path]:
     """Validate local prerequisites, prepare the seeded template and run model trials."""
     env = dict(os.environ if environ is None else environ)
-    harness = create_harness(harness_name, env)
+    harness = create_harness(harness_name, env, effort)
+    jobs = harness.default_jobs if jobs is None else jobs
     credentials = {"GARDEN_EVAL_UPSTREAM_KEY", "GARDEN_EVAL_JUDGE_KEY"}
     safe_env = {name: value for name, value in env.items() if name not in credentials}
     if repeat < 1 or jobs < 1:
         raise StepFailed("Repeat and jobs must both be positive integers.")
     if not tasks:
         raise StepFailed("Select at least one eval task.")
+    if harness.max_jobs is not None and jobs > harness.max_jobs:
+        raise StepFailed(f"{harness.name} runs at most {harness.max_jobs} job at a time.")
     if any(
         budget is not None and budget < 1
         for task in tasks
         for budget in (task.budget_tool_calls, task.budget_seconds, task.budget_tokens)
     ):
         raise StepFailed("Task budgets must be positive integers.")
-    models = harness.models(selected_model)
+    models = harness.models(selected_models)
     judge = (
         judge_from_environment(env, allow_same_family=allow_same_family_judge)
         if any(is_judged(task) for task in tasks)
@@ -1084,6 +1105,9 @@ def run_real_model_eval(
         raise StepFailed(
             "Missing eval prerequisites:\n" + "\n".join(f"- {item}" for item in missing)
         )
+    harness.check(models)
+    if judge is not None:
+        judge.check()
     runner.start_stack(safe_env)
     output = runner.OUTPUT
     output.mkdir(parents=True, exist_ok=True)

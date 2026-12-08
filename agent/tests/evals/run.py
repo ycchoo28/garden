@@ -133,7 +133,15 @@ def main() -> int:
     )
     parser.add_argument(
         "--model",
-        help="run one model from GARDEN_EVAL_MODELS (default: all configured models)",
+        action="append",
+        help=(
+            "model to run; repeat to compare several. dsh defaults to all of GARDEN_EVAL_MODELS, "
+            "and every other harness needs a full model id"
+        ),
+    )
+    parser.add_argument(
+        "--effort",
+        help="reasoning effort, for a native harness that takes one",
     )
     parser.add_argument(
         ALLOW_SAME_FAMILY_FLAG,
@@ -149,8 +157,7 @@ def main() -> int:
     parser.add_argument(
         "--jobs",
         type=_positive_int,
-        default=2,
-        help="maximum concurrent model cells (default: 2)",
+        help="maximum concurrent model cells (default: 2 for dsh, 1 for a native harness)",
     )
     parser.add_argument(
         "--keep-failed",
@@ -195,8 +202,8 @@ def main() -> int:
         return 0
 
     if args.reference:
-        if args.model is not None:
-            parser.error("--model cannot be combined with --reference")
+        if args.model is not None or args.effort is not None:
+            parser.error("--model and --effort cannot be combined with --reference")
         summaries: list[dict[str, object]] = []
         setup_error: str | None = None
         step_failed = False
@@ -226,8 +233,9 @@ def main() -> int:
     try:
         summary, path = run_real_model_eval(
             selected,
-            selected_model=args.model,
+            selected_models=args.model,
             harness_name=args.harness or DEFAULT_HARNESS,
+            effort=args.effort,
             repeat=args.repeat,
             jobs=args.jobs,
             keep_failed=args.keep_failed,

@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import cast
 
 from tests.evals.harnesses.base import (
+    Cost,
     FinalAnswer,
     HarnessError,
     HarnessEvent,
@@ -47,6 +48,9 @@ class HarnessRun:
     # False when the stream held no final answer, so nothing says how the turn ended.
     answered: bool
     stream: str
+    cost_usd: float | None = None
+    # True when the harness listed its MCP servers and they were exactly the allowed ones.
+    mcp_verified: bool = False
 
 
 def _is_garden_tool(name: str) -> bool:
@@ -65,7 +69,9 @@ def _is_garden_tool(name: str) -> bool:
 
 
 class _Collector:
-    def __init__(self, budget_tool_calls: int, budget_tokens: int) -> None:
+    def __init__(
+        self, budget_tool_calls: int, budget_tokens: int, allowed_mcp: frozenset[str] | None
+    ) -> None:
         self.budget_tool_calls = budget_tool_calls
         self.budget_tokens = budget_tokens
         self.tool_calls = 0
@@ -74,7 +80,12 @@ class _Collector:
         self.answered = False
         self.findings: list[dict[str, object]] = []
         self.budget_exceeded: str | None = None
+        self.allowed_mcp = allowed_mcp
         self.mcp_servers: tuple[str, ...] | None = None
+        self.mcp_verified = False
+        # Set when the trial must end for a reason that is not a budget.
+        self.contaminated = False
+        self.cost_usd: float | None = None
         self.errors: list[HarnessError] = []
         self._counts: Counter[tuple[str, str]] = Counter()
         self._loop_findings: dict[tuple[str, str], dict[str, object]] = {}
@@ -89,13 +100,31 @@ class _Collector:
                     self.tokens = (self.tokens or 0) + event.tokens
                     if self.tokens >= self.budget_tokens:
                         self.budget_exceeded = "tokens"
+                case Cost():
+                    self.cost_usd = (self.cost_usd or 0) + event.usd
                 case FinalAnswer():
                     self.final_answer = event.text
                     self.answered = True
                 case McpServers():
-                    self.mcp_servers = event.names
+                    self._add_servers(event.names)
                 case HarnessError():
                     self.errors.append(event)
+
+    def _add_servers(self, names: tuple[str, ...]) -> None:
+        self.mcp_servers = names
+        if self.allowed_mcp is None:
+            return
+        self.mcp_verified = frozenset(names) == self.allowed_mcp
+        if not self.mcp_verified:
+            self.contaminated = True
+            loaded = ", ".join(sorted(names)) or "none"
+            allowed = ", ".join(sorted(self.allowed_mcp)) or "none"
+            self.errors.append(
+                HarnessError(
+                    f"unexpected MCP servers: loaded {loaded}, expected {allowed}",
+                    infrastructure=True,
+                )
+            )
 
     def _add_tool_call(self, call: ToolCall) -> None:
         canonical_input = json.dumps(
@@ -169,7 +198,7 @@ def run_harness(
 ) -> HarnessRun:
     """Run the harness in its own process group and stop it on the first live budget event."""
     started = time.monotonic()
-    collector = _Collector(budget_tool_calls, budget_tokens)
+    collector = _Collector(budget_tool_calls, budget_tokens, launch.mcp_servers)
     process = subprocess.Popen(
         launch.command,
         cwd=cwd,
@@ -215,6 +244,9 @@ def run_harness(
                 collector.budget_exceeded = budget_exceeded
                 _stop_process_group(process)
                 break
+            if collector.contaminated:
+                _stop_process_group(process)
+                break
             time.sleep(0.02)
 
         process.wait()
@@ -245,4 +277,6 @@ def run_harness(
         ),
         answered=collector.answered,
         stream=str(redact("".join(stdout_lines), launch.secrets)),
+        cost_usd=collector.cost_usd,
+        mcp_verified=collector.mcp_verified,
     )
