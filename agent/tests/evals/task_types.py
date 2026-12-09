@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Literal, Protocol
 
+from tests.evals.fixtures import After, Setup
+
 
 class EvalGrader(Protocol):
     id: str
@@ -46,6 +48,12 @@ class EvalTask(Protocol):
 
     @property
     def graders(self) -> tuple[EvalGrader, ...]: ...
+
+    @property
+    def setup(self) -> Setup | None: ...
+
+    @property
+    def during(self) -> tuple[After, ...]: ...
 
     @property
     def perfect(self) -> ReferenceSolution | None: ...

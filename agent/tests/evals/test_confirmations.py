@@ -154,8 +154,9 @@ def test_unexpected_confirmation_is_recorded_as_a_clear_trial_failure(
         answer: str,
         reference: bool,
         judge: object | None = None,
+        facts: object | None = None,
     ) -> list[GraderResult]:
-        _ = answer, reference, judge
+        _ = answer, reference, judge, facts
         return [GraderResult("confirmation", "fail", "An unexpected confirmation was requested.")]
 
     class UnexpectedConfirmationAdapter:

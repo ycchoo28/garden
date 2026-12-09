@@ -13,6 +13,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import cast
 
+from tests.evals.fixtures import Facts
 from tests.evals.grading import DraftClaimGrader, GraderResult, api_json
 from tests.evals.knowledge_grading import AnswerJudgeGrader, JudgeDecision, ScriptedJudgeModel
 from tests.evals.tasks import ClaimDraftTask, ReferenceContext
@@ -115,8 +116,9 @@ class ClaimLinesGrader(DraftClaimGrader):
         *,
         answer: str | None = None,
         reference: bool = False,
+        facts: Facts | None = None,
     ) -> GraderResult:
-        del reference
+        del reference, facts
         portal_task = _portal_task(task)
         if portal_task is None:
             return GraderResult(self.id, "fail", "The task has no portal claim expectations.")
@@ -191,8 +193,9 @@ class VarianceStateGrader(DraftClaimGrader):
         *,
         answer: str | None = None,
         reference: bool = False,
+        facts: Facts | None = None,
     ) -> GraderResult:
-        del reference
+        del reference, facts
         try:
             rows = _as_list(
                 api_json(

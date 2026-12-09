@@ -10,6 +10,7 @@ from pathlib import Path
 from pkgutil import iter_modules
 from typing import Literal, Protocol, cast
 
+from tests.evals.fixtures import After, Setup
 from tests.evals.grading import DraftClaimGrader
 from tests.evals.task_types import EvalGrader
 
@@ -42,6 +43,9 @@ class ClaimDraftTask:
     amount: str = ""
     description: str = ""
     graders: tuple[EvalGrader, ...] = ()
+    # What the people around the agent do: before it starts, and while it works.
+    setup: Setup | None = None
+    during: tuple[After, ...] = ()
     perfect: Callable[[ReferenceContext, ClaimDraftTask], str] | None = None
     wrong: Callable[[ReferenceContext, ClaimDraftTask], str] | None = None
 

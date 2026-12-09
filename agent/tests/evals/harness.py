@@ -201,10 +201,6 @@ class DshHarnessAdapter:
         (dsh_home / "cordis.patch.yml").write_text(
             yaml.safe_dump(patch, sort_keys=False), encoding="utf-8"
         )
-        (self.workspace / "receipt.pdf").write_bytes(b"%PDF-1.4\nGarden reference receipt\n%%EOF\n")
-        (self.workspace / "second-receipt.pdf").write_bytes(
-            b"%PDF-1.4\nGarden second reference receipt\n%%EOF\n"
-        )
         self.client = Mcp(launcher, env, cwd=self.workspace)
 
     def call(self, name: str, arguments: dict[str, object]) -> object:

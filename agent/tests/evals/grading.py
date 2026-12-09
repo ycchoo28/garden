@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Literal, cast
 from opentelemetry import propagate
 
 from garden.trace_contract import GARDEN_EVAL_SIDE_CALL_HEADER
+from tests.evals.fixtures import Facts
 
 if TYPE_CHECKING:
     from tests.evals.tasks import ClaimDraftTask
@@ -67,8 +68,9 @@ class DraftClaimGrader:
         *,
         answer: str | None = None,
         reference: bool = False,
+        facts: Facts | None = None,
     ) -> GraderResult:
-        del answer, reference
+        del answer, reference, facts
         try:
             summary_value = api_json(base_url, "/api/claims", token)
             if not isinstance(summary_value, list):

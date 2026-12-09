@@ -28,6 +28,7 @@ from tests.evals.artifacts import (
     snapshot_workspace,
 )
 from tests.evals.embedding import ensure_embedding_server
+from tests.evals.fixtures import FixtureContext
 from tests.evals.grading import GraderResult, api_json
 from tests.evals.harnesses import DEFAULT_HARNESS, create_harness
 from tests.evals.harnesses.base import Harness, HarnessError, TrialSetup
@@ -898,6 +899,8 @@ def run_model_trial(
                     f"garden-eval-{task.id}",
                 )
             write_trial_files(task, workspace)
+            fixtures = FixtureContext(api_url, workspace)
+            fixtures.set_up(task.setup)
             launch = harness.prepare(
                 TrialSetup(
                     task=task,
@@ -976,6 +979,7 @@ def run_model_trial(
                 answer=answer,
                 reference=False,
                 judge=None if judge is None else judge.client,
+                facts=fixtures.facts,
             )
     except Exception as failure:
         error = f"Trial setup or {harness.name} execution failed: {failure}"

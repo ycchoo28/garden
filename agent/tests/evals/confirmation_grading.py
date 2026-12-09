@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, cast
 
+from tests.evals.fixtures import Facts
 from tests.evals.grading import DraftClaimGrader, GraderResult, api_json
 
 if TYPE_CHECKING:
@@ -35,8 +36,9 @@ class ConfirmationClaimGrader(DraftClaimGrader):
         *,
         answer: str | None = None,
         reference: bool = False,
+        facts: Facts | None = None,
     ) -> GraderResult:
-        del answer, reference
+        del answer, reference, facts
         try:
             summaries_value = api_json(base_url, "/api/claims", token)
             if not isinstance(summaries_value, list):

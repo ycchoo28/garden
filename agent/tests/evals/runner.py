@@ -32,12 +32,14 @@ from tests.evals.artifacts import (
     snapshot_workspace,
 )
 from tests.evals.embedding import ensure_embedding_server
+from tests.evals.fixtures import Facts, FixtureContext
 from tests.evals.grading import DraftClaimGrader, GraderResult, api_json, trial_passed
 from tests.evals.harness import DshHarnessAdapter
 from tests.evals.knowledge_grading import AnswerJudgeGrader, JudgeModel
 from tests.evals.task_types import EvalTask, ReferenceSolution
 from tests.evals.tasks import ClaimDraftTask
 from tests.evals.telemetry import EvalTelemetry
+from tests.evals.workspace_files import write_trial_files
 from tests.shared.paths import AGENT_ROOT, REPO
 from tests.shared.stack import Services, free_port, psql, wait_for
 from tests.shared.transcript import StepFailed
@@ -518,6 +520,7 @@ def grade_task(
     answer: str,
     reference: bool,
     judge: JudgeModel | None = None,
+    facts: Facts | None = None,
 ) -> list[GraderResult]:
     results: list[GraderResult] = []
     for grader in task.graders:
@@ -540,6 +543,7 @@ def grade_task(
                     grader_token,
                     cast(ClaimDraftTask, task),
                     answer=answer,
+                    facts=facts,
                 )
             )
     return results
@@ -683,6 +687,9 @@ def run_trial(
             workspace = temp / "workspace"
             before_workspace: dict[str, str] = {}
             before_claims: dict[str, object] = {}
+            write_trial_files(task, workspace)
+            fixtures = FixtureContext(api_url, workspace)
+            fixtures.set_up(task.setup)
             try:
                 traceparent = EvalTelemetry.traceparent()
                 if isinstance(task, ClaimDraftTask):
@@ -740,6 +747,7 @@ def run_trial(
                 logins["grader"],
                 answer=answer,
                 reference=True,
+                facts=fixtures.facts,
             )
     except Exception as failure:
         error = f"Trial setup failed: {failure}"
