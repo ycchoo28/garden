@@ -40,6 +40,8 @@ from garden.trace_contract import (
 
 PROTOCOL_VERSION = "2025-06-18"
 SUPPORTED_VERSIONS = ("2025-06-18", "2025-03-26")
+# The versions whose tools may declare `outputSchema`.
+OUTPUT_SCHEMA_VERSIONS = ("2025-06-18",)
 PARSE_ERROR = -32700
 INVALID_REQUEST = -32600
 METHOD_NOT_FOUND = -32601
@@ -48,6 +50,7 @@ INVALID_PARAMS = -32602
 
 def serve(engine: Engine, stdin: TextIO, stdout: TextIO, stderr: TextIO | None = None) -> int:
     notify = _notifier(stdout, stderr or sys.stderr)
+    protocol_version = PROTOCOL_VERSION
     for line in stdin:
         line = line.strip()
         if not line:
@@ -76,8 +79,10 @@ def serve(engine: Engine, stdin: TextIO, stdout: TextIO, stderr: TextIO | None =
                 },
             )
             continue
-        reply = handle(engine, message, notify=notify)
+        reply = handle(engine, message, notify=notify, protocol_version=protocol_version)
         if reply is not None:
+            if message.get("method") == "initialize" and "result" in reply:
+                protocol_version = reply["result"]["protocolVersion"]
             _send(stdout, reply)
     return 0
 
@@ -113,8 +118,12 @@ def handle(
     message: dict[str, Any],
     notify: Notify | None = None,
     cancel_event: threading.Event | None = None,
+    protocol_version: str = PROTOCOL_VERSION,
 ) -> dict[str, Any] | None:
-    """One message in, one reply out. Notifications have no id and get no reply."""
+    """One message in, one reply out. Notifications have no id and get no reply.
+
+    `protocol_version` is the one this client agreed on, which the transport keeps.
+    """
     method = message.get("method")
     request_id = message.get("id")
     if request_id is None:
@@ -127,7 +136,7 @@ def handle(
             "error": {"code": INVALID_PARAMS, "message": "Params must be an object."},
         }
     try:
-        result = _dispatch(engine, str(method), raw_params, notify, cancel_event)
+        result = _dispatch(engine, str(method), raw_params, notify, cancel_event, protocol_version)
     except _ProtocolError as error:
         return {
             "jsonrpc": "2.0",
@@ -156,6 +165,7 @@ def _dispatch(
     params: dict[str, Any],
     notify: Notify | None,
     cancel_event: threading.Event | None,
+    protocol_version: str,
 ) -> dict[str, Any]:
     if method == "initialize":
         requested = str(params.get("protocolVersion", PROTOCOL_VERSION))
@@ -169,21 +179,28 @@ def _dispatch(
     if method == "ping":
         return {}
     if method == "tools/list":
+        with_output = protocol_version in OUTPUT_SCHEMA_VERSIONS
         return {
-            "tools": [_describe(tool, hosted_files=engine.hosted_files) for tool in engine.tools()]
+            "tools": [
+                _describe(tool, hosted_files=engine.hosted_files, with_output=with_output)
+                for tool in engine.tools()
+            ]
         }
     if method == "tools/call":
         return _call(engine, params, notify, cancel_event)
     raise _ProtocolError(METHOD_NOT_FOUND, f"Unknown method {method}.")
 
 
-def _describe(tool: Tool, *, hosted_files: bool = False) -> dict[str, Any]:
-    return {
+def _describe(tool: Tool, *, hosted_files: bool, with_output: bool) -> dict[str, Any]:
+    described: dict[str, Any] = {
         "name": tool.name,
         "description": tool.summary,
         "inputSchema": tool.input_schema(hosted_files=hosted_files),
         "annotations": {"title": tool.op_id, **tool.hints()},
     }
+    if with_output and tool.output_schema is not None:
+        described["outputSchema"] = tool.output_schema
+    return described
 
 
 def _call(

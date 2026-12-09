@@ -16,7 +16,7 @@ from typing import Any
 
 from garden.engine import ContractCache, Engine, PortalClient
 from garden.limits import THREAD_POOL_SIZE
-from garden.mcp.server import handle
+from garden.mcp.server import SUPPORTED_VERSIONS, handle
 from garden.shared import GardenError, as_object, is_object
 from garden.trace_contract import GARDEN_AGENT_FLAG, GARDEN_AGENT_LOGIN_ID, GARDEN_PERSON_ID
 
@@ -191,11 +191,10 @@ class _StreamableHTTPApp:
             await _respond(send, 202, b"", [])
             return
 
-        protocol_version = headers.get(b"mcp-protocol-version")
-        if protocol_version is not None and protocol_version.decode("latin-1") not in {
-            "2025-06-18",
-            "2025-03-26",
-        }:
+        # The endpoint keeps no session, so the header is how a client says what it agreed on.
+        # MCP says to read a request without it as 2025-03-26.
+        protocol_version = headers.get(b"mcp-protocol-version", b"2025-03-26").decode("latin-1")
+        if protocol_version not in SUPPORTED_VERSIONS:
             await _json_response(
                 send,
                 400,
@@ -252,7 +251,13 @@ class _StreamableHTTPApp:
 
         def process() -> tuple[int, dict[str, Any] | None]:
             try:
-                return 200, handle(engine, message, notify=notify, cancel_event=cancel_event)
+                return 200, handle(
+                    engine,
+                    message,
+                    notify=notify,
+                    cancel_event=cancel_event,
+                    protocol_version=protocol_version,
+                )
             except OSError:
                 # The same answer as a portal failure before the tool runs.
                 return 502, _rpc_error(message.get("id"), -32000, _UNREACHABLE)

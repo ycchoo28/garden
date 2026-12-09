@@ -14,7 +14,10 @@ MAX_COLUMNS = 6
 MAX_CELL = 48
 
 
-def render(value: Any, *, as_json: bool, out: TextIO = sys.stdout) -> None:
+def render(
+    value: Any, *, as_json: bool, footer: str | None = None, out: TextIO = sys.stdout
+) -> None:
+    """`footer` takes the place of the row count under a list's table."""
     if as_json:
         out.write(json.dumps(value, indent=2, ensure_ascii=False) + "\n")
         return
@@ -25,7 +28,9 @@ def render(value: Any, *, as_json: bool, out: TextIO = sys.stdout) -> None:
         items = as_list(value.get("items"))
         _write_table(items, out)
         total = value.get("total")
-        if total is not None:
+        if footer is not None:
+            out.write(f"{footer}\n")
+        elif total is not None:
             out.write(f"{len(items)} of {total}\n")
         return
     if is_list(value):
