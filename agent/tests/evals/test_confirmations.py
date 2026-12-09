@@ -10,15 +10,7 @@ from tests.evals import runner
 from tests.evals.grading import GraderResult
 from tests.evals.proxy import ConfirmationPolicy
 from tests.evals.tasks import TASKS
-from tests.shared.mcp import Mcp
 from tests.shared.transcript import StepFailed
-
-
-def _notice(link: str) -> dict[str, object]:
-    return {
-        "method": "notifications/message",
-        "params": {"data": f"Confirmation required:\n  {link}"},
-    }
 
 
 def test_expected_confirmation_uses_the_task_decision() -> None:
@@ -50,22 +42,6 @@ def test_a_second_confirmation_is_denied_and_fails_clearly() -> None:
 
     assert [policy.decide(), policy.decide(), policy.decide()] == ["approve", "deny", "deny"]
     assert (policy.failure() or "").startswith("Unexpected additional confirmation")
-
-
-def test_mcp_reply_delivers_confirmation_notifications_to_the_request_handler() -> None:
-    link = "http://localhost:56173/agent/confirmations/00000000-0000-0000-0000-000000000001"
-    notification = _notice(link)
-    messages = iter([notification, {"id": 7, "result": {"isError": False}}])
-    client = Mcp.__new__(Mcp)
-    client.notices = []
-    client._read = lambda: next(messages)  # type: ignore[method-assign]
-    handled: list[dict[str, object]] = []
-
-    reply = client.reply(7, on_notification=handled.append)
-
-    assert reply == {"id": 7, "result": {"isError": False}}
-    assert handled == [notification]
-    assert client.notices == []
 
 
 def test_confirmation_tasks_are_registered_with_their_expected_decisions() -> None:

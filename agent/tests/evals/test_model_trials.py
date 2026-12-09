@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import json
 import threading
+from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
 import pytest
 
-from tests.evals import model_trials
+from tests.evals import model_trials, runner
 from tests.evals.harnesses import dsh
 from tests.evals.harnesses.dsh import DshHarness, eval_gateway
 from tests.evals.model_trials import (
@@ -126,6 +127,31 @@ def test_trial_records_have_trace_ids_and_export_failure_keeps_json_summary(
     assert len(trace_id) == 32
     assert int(trace_id, 16) != 0
     assert json.loads(path.read_text(encoding="utf-8"))["trials"][0]["trace_id"] == trace_id
+
+
+def test_each_trial_gets_the_logins_of_the_template_it_is_cloned_from(tmp_path: Path) -> None:
+    knowledge = replace(DRAFT_ONE_RECEIPT, id="needs-the-demo-data", requires_embedding=True)
+    seen: dict[str, object] = {}
+
+    def trial(**values: object) -> dict[str, object]:
+        seen[cast(ClaimDraftTask, values["task"]).id] = values["logins"]
+        return _trial(**values, passed=True)
+
+    run_model_trials(
+        [DRAFT_ONE_RECEIPT, knowledge],
+        ["fake-model"],
+        repeat=1,
+        jobs=1,
+        trial_runner=trial,
+        run_id="run-templates",
+        output=tmp_path,
+        template_logins={
+            runner.template_name(DRAFT_ONE_RECEIPT): {"acting": "base"},
+            runner.template_name(knowledge): {"acting": "demo"},
+        },
+    )
+
+    assert seen == {DRAFT_ONE_RECEIPT.id: {"acting": "base"}, knowledge.id: {"acting": "demo"}}
 
 
 def test_jobs_run_repeats_concurrently_within_one_cell(tmp_path: Path) -> None:
