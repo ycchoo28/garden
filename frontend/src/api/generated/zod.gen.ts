@@ -449,6 +449,19 @@ export const zMonthOut = z.object({
 });
 
 /**
+ * Page[AuditEventOut]
+ */
+export const zPageAuditEventOut = z.object({
+    items: z.array(zAuditEventOut),
+    next: z.union([
+        z.int(),
+        z.string()
+    ]).nullable(),
+    offset: z.int().nullable(),
+    total: z.int().nullable()
+});
+
+/**
  * PersonOut
  */
 export const zPersonOut = z.object({
@@ -712,22 +725,23 @@ export const zAgentMyLoginSignOutPath = z.object({
 export const zAgentMyLoginSignOutResponse = z.void();
 
 export const zAuditEventListQuery = z.object({
-    limit: z.int().gte(1).lte(100).optional().default(50)
+    limit: z.int().gte(1).lte(100).optional().default(25),
+    cursor: z.string().max(2000).nullish(),
+    occurred_from: z.iso.datetime().nullish(),
+    occurred_to: z.iso.datetime().nullish()
 });
 
 /**
- * Response Audit.Event.List
- *
  * Successful Response
  */
-export const zAuditEventListResponse = z.array(zAuditEventOut);
+export const zAuditEventListResponse = zPageAuditEventOut;
 
 /**
  * Response Budgets.Category.List
  *
  * Successful Response
  */
-export const zBudgetsCategoryListResponse = z.array(z.string());
+export const zBudgetsCategoryListResponse = z.array(z.string()).max(8);
 
 export const zBudgetsLineListQuery = z.object({
     month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),

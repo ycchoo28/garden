@@ -1,7 +1,8 @@
 """Scaffold a business module: backend package, schema migration, starter tests and frontend folder.
 
 Run from the repository root with `just new-module <name>`. The file set lives in
-scripts/templates/module (files end in .tmpl so the backend tools never scan them). This script
+scripts/templates/module (files end in .tmpl so the backend tools never scan them). With `--list`,
+the files in scripts/templates/list are laid over it, to start the module with a paged list. This script
 fills in the module name, registers the module in backend/app/composition.py, and regenerates the
 API contract and client so the new module is in them.
 """
@@ -16,13 +17,12 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend"
 FRONTEND = ROOT / "frontend"
 TEMPLATES = ROOT / "scripts" / "templates" / "module"
+LIST_TEMPLATES = ROOT / "scripts" / "templates" / "list"
 COMPOSITION = BACKEND / "app" / "composition.py"
 IMPORTS_ANCHOR = "# new-module: insert imports above this line"
 ENTRIES_ANCHOR = "# new-module: insert entries above this line"
 NAME_PATTERN = re.compile(r"[a-z][a-z0-9_]{1,30}")
-CORE_NAMES = frozenset(
-    {"users", "audit", "files", "agent", "approvals", "core", "shared", "app"}
-)
+CORE_NAMES = frozenset({"users", "audit", "files", "agent", "approvals", "core", "shared", "app"})
 
 
 def fill(text: str, values: dict[str, str]) -> str:
@@ -48,14 +48,31 @@ def register(name: str) -> None:
     COMPOSITION.write_text(text)
 
 
+def include_listing(name: str) -> None:
+    """Mount the list's router on the module's router. Ruff puts the import in its place."""
+    api = BACKEND / "app" / "modules" / name / "api.py"
+    router = f'router = APIRouter(prefix="/api/{name}", tags=["{name}"])\n'
+    imported = f"from app.modules.{name}.listing.api import router as listing_router\n"
+    text = api.read_text().replace(
+        "from app.shared.operations import op\n",
+        imported + "from app.shared.operations import op\n",
+    )
+    api.write_text(text.replace(router, f"{router}router.include_router(listing_router)\n"))
+    readme = api.with_name("README.md")
+    readme.write_text(
+        readme.read_text().replace("Tables: none yet.", "Tables: `entry`, the starter paged list.")
+    )
+
+
 def run(command: list[str], cwd: Path) -> None:
     subprocess.run(command, cwd=cwd, check=True)
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2 or not NAME_PATTERN.fullmatch(argv[1]):
+    with_list = argv[2:] == ["--list"]
+    if len(argv) != 2 + with_list or not NAME_PATTERN.fullmatch(argv[1]):
         print(
-            "usage: new_module.py <name>  (lowercase letters, digits and underscores, "
+            "usage: new_module.py <name> [--list]  (lowercase letters, digits and underscores, "
             "starting with a letter, 2 to 31 characters)",
             file=sys.stderr,
         )
@@ -71,11 +88,14 @@ def main(argv: list[str]) -> int:
         "__CLASS__": "".join(part.capitalize() for part in [head, *rest]),
         "__CAMEL__": head + "".join(part.capitalize() for part in rest),
         "__REVISION__": secrets.token_hex(6),
+        "__LIST_REVISION__": secrets.token_hex(6),
     }
-    plan: list[tuple[Path, str]] = []
-    for template in sorted(TEMPLATES.rglob("*.tmpl")):
-        relative = fill(template.relative_to(TEMPLATES).as_posix(), values).removesuffix(".tmpl")
-        plan.append((ROOT / relative, fill(template.read_text(), values)))
+    files: dict[Path, str] = {}
+    for templates in [TEMPLATES, LIST_TEMPLATES] if with_list else [TEMPLATES]:
+        for template in sorted(templates.rglob("*.tmpl")):
+            relative = fill(template.relative_to(templates).as_posix(), values)
+            files[ROOT / relative.removesuffix(".tmpl")] = fill(template.read_text(), values)
+    plan = list(files.items())
 
     existing = [target for target, _ in plan if target.exists()]
     if existing or (BACKEND / "app" / "modules" / name).exists():
@@ -86,6 +106,8 @@ def main(argv: list[str]) -> int:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content)
     register(name)
+    if with_list:
+        include_listing(name)
 
     python_files = [
         str(path.relative_to(BACKEND))

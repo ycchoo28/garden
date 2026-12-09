@@ -197,7 +197,7 @@ backend-check:
     cd backend && uv run pyright
     cd backend && uv run lint-imports
     cd backend && uv run python ../scripts/check_backend_architecture.py
-    cd backend && uv run pytest tests/architecture/test_feature_boundaries.py -q
+    cd backend && uv run pytest tests/architecture/test_feature_boundaries.py tests/architecture/test_paging_rules.py tests/architecture/test_collections.py -q
 
 # The garden CLI package: format, lint and strict types.
 agent-check:
@@ -443,8 +443,9 @@ frontend-audit:
     cd frontend && bun audit --audit-level=high ${ignores[@]+"${ignores[@]}"}
 
 # Scaffold a new business module: backend package, schema migration, starter tests and frontend folder.
-new-module name:
-    uv run --project backend python scripts/new_module.py "{{name}}"
+# Add --list to start it with a paged list: the table and index, the route and a traversal test.
+new-module name *flags:
+    uv run --project backend python scripts/new_module.py "{{name}}" {{flags}}
 
 # Scaffold a new agent eval task and unit test following the repo's grader standards.
 new-eval task_id *args:

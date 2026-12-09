@@ -140,7 +140,7 @@ export const agentMyLoginSignOut = <ThrowOnError extends boolean = false>(option
 /**
  * List Events
  *
- * List the most recent saved changes, newest first.
+ * List saved changes, newest first.
  */
 export const auditEventList = <ThrowOnError extends boolean = false>(options?: Options<AuditEventListData, ThrowOnError>): RequestResult<AuditEventListResponses, AuditEventListErrors, ThrowOnError> => (options?.client ?? client).get<AuditEventListResponses, AuditEventListErrors, ThrowOnError>({ url: '/api/audit/events', ...options });
 

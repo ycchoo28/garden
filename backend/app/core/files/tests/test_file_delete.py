@@ -71,7 +71,7 @@ async def test_agent_delete_waits_for_the_person_then_runs_once(
     assert not blob.exists()
 
     await sign_in(client, identity, "lena.fischer@fernhill.example")
-    events = (await client.get("/api/audit/events")).json()
+    events = (await client.get("/api/audit/events")).json()["items"]
     [removed] = [event for event in events if event["operation"] == "files.file.delete"]
     assert removed["acting_as_agent"] is True
     assert removed["confirmation_id"] == problem["confirmation_id"]

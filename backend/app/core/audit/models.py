@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, MetaData, String, Text, Uuid
+from sqlalchemy import DateTime, Index, MetaData, String, Text, Uuid
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.shared.db import NAMING_CONVENTION
@@ -34,3 +34,7 @@ class AuditEvent(Base):
     # login was created (ADR 0031, the agent design).
     device: Mapped[str | None] = mapped_column(String(120))
     login_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+# Serves the newest-first order of the event list, with the id as its tie-breaker.
+_ = Index("ix_event_occurred_at_id", AuditEvent.occurred_at.desc(), AuditEvent.id.desc())

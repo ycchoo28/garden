@@ -38,4 +38,5 @@ Records are numbered in the order they were made, and a later record may replace
 | [0032](0032-agents-can-do-everything-the-screens-do.md) | Agents can do everything the screens do |
 | [0033](0033-next-steps-come-from-the-server.md) | Next steps come from the server, for people and agents |
 | [0034](0034-agent-evals-run-in-several-harnesses.md) | Agent evals run in several harnesses behind one interface |
+| [0035](0035-every-list-declares-how-it-stays-small.md) | Every list in a response declares how it stays small |
 | [0036](0036-eval-fixtures-act-as-people.md) | Eval fixtures act as people through the API, behind a runner-owned proxy and clock |

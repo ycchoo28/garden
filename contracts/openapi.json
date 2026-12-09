@@ -1650,6 +1650,61 @@
         "title": "MonthOut",
         "type": "object"
       },
+      "Page_AuditEventOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AuditEventOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
+          },
+          "offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offset"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "offset",
+          "next"
+        ],
+        "title": "Page[AuditEventOut]",
+        "type": "object"
+      },
       "PersonOut": {
         "properties": {
           "department": {
@@ -2908,19 +2963,78 @@
     },
     "/api/audit/events": {
       "get": {
-        "description": "List the most recent saved changes, newest first.",
+        "description": "List saved changes, newest first.",
         "operationId": "audit.event.list",
         "parameters": [
           {
+            "description": "How many items one page holds.",
             "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
-              "default": 50,
+              "default": 25,
+              "description": "How many items one page holds.",
               "maximum": 100,
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "The `next` value of the page before. Leave it out for the first page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next` value of the page before. Leave it out for the first page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Only changes saved at or after this time.",
+            "in": "query",
+            "name": "occurred_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only changes saved at or after this time.",
+              "title": "Occurred From"
+            }
+          },
+          {
+            "description": "Only changes saved before this time.",
+            "in": "query",
+            "name": "occurred_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only changes saved before this time.",
+              "title": "Occurred To"
             }
           }
         ],
@@ -2929,11 +3043,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/AuditEventOut"
-                  },
-                  "title": "Response Audit.Event.List",
-                  "type": "array"
+                  "$ref": "#/components/schemas/Page_AuditEventOut_"
                 }
               }
             },
@@ -2966,6 +3076,24 @@
           "save": true,
           "tool": true
         },
+        "x-collections": {
+          "$.items": {
+            "growth": "time",
+            "index": "ix_event_occurred_at_id",
+            "kind": "paged",
+            "max_items": 100,
+            "mode": {
+              "kind": "cursor",
+              "reason": "New events arrive at the top."
+            },
+            "sort": [
+              "occurred_at desc",
+              "id desc"
+            ],
+            "table": "audit.event",
+            "total": "exact"
+          }
+        },
         "x-permission": "audit.view"
       }
     },
@@ -2981,6 +3109,7 @@
                   "items": {
                     "type": "string"
                   },
+                  "maxItems": 8,
                   "title": "Response Budgets.Category.List",
                   "type": "array"
                 }
@@ -3017,6 +3146,13 @@
           "confirm": false,
           "save": true,
           "tool": true
+        },
+        "x-collections": {
+          "$": {
+            "cap": 8,
+            "kind": "bounded",
+            "reason": "The categories are a fixed list in the code, CATEGORIES."
+          }
         },
         "x-permission": "budgets.category.read"
       }

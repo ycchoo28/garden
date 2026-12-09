@@ -1,0 +1,8 @@
+"""Response shapes of the list."""
+
+from pydantic import BaseModel
+
+
+class EntryOut(BaseModel):
+    id: str
+    name: str

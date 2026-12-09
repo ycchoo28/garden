@@ -19,7 +19,7 @@ from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
 
 from garden import __version__
-from garden.engine import Engine, Notify, Tool
+from garden.engine import Engine, Notify, Tool, partial_note
 from garden.shared import GardenError, as_object, is_object
 from garden.trace_contract import (
     GARDEN_AGENT_FLAG,
@@ -243,10 +243,13 @@ def _call(
             return _tool_error(error_body)
         if capture_content:
             _set_result_attributes(span, value)
+        note = partial_note(tool.paging, value)
         text = json.dumps(value, ensure_ascii=False)
         result: dict[str, Any] = {"content": [{"type": "text", "text": text}], "isError": False}
         if isinstance(value, dict):
             result["structuredContent"] = value
+        if note is not None:
+            result["content"].append({"type": "text", "text": note})
         return result
 
 

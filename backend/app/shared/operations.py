@@ -5,10 +5,18 @@ descriptions the screens never show them.
 """
 
 import re
+from collections.abc import Mapping
 from typing import Any, TypedDict
+
+from app.shared.paging import CollectionRule, Paged
 
 # module.resource.verb, in lower case, with underscores inside a part.
 OPERATION_ID_PATTERN = re.compile(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*")
+# Where a list sits in the response body: `$` is the body, `.name` a field, `[]` each item of a list
+# and `{}` each value of a map, such as `$.history[].steps`.
+COLLECTION_PATH_PATTERN = re.compile(r"\$(\.[A-Za-z_]\w*|\[\]|\{\})*")
+# A page is the whole response, so its parameters belong to one list.
+PAGE_ITEMS_PATH = "$.items"
 
 
 class OperationMeta(TypedDict):
@@ -24,6 +32,7 @@ def op(
     confirm: bool,
     tool: bool = True,
     save: bool = True,
+    collections: Mapping[str, CollectionRule] | None = None,
 ) -> OperationMeta:
     """Name a route for the contract. Pass the result to the route decorator as keyword arguments.
 
@@ -35,13 +44,20 @@ def op(
 
     `save=False` marks a request that changes data but is limited by its own rules, so it does not
     count against an agent's save limit. Every other save counts.
+
+    `collections` declares each list in the response by its path (see `app.shared.paging`). It is
+    written as `x-collections` in the contract.
     """
     if OPERATION_ID_PATTERN.fullmatch(operation_id) is None:
         raise ValueError(f"Operation id {operation_id!r} must be module.resource.verb.")
     if not description.strip():
         raise ValueError(f"Operation {operation_id} needs a description for agents.")
-    return {
-        "operation_id": operation_id,
-        "description": description,
-        "openapi_extra": {"x-agent": {"confirm": confirm, "tool": tool, "save": save}},
-    }
+    extra: dict[str, Any] = {"x-agent": {"confirm": confirm, "tool": tool, "save": save}}
+    for path, rule in (collections or {}).items():
+        if COLLECTION_PATH_PATTERN.fullmatch(path) is None:
+            raise ValueError(f"Operation {operation_id} declares an impossible path {path!r}.")
+        if isinstance(rule, Paged) and path != PAGE_ITEMS_PATH:
+            raise ValueError(f"Operation {operation_id} may only page {PAGE_ITEMS_PATH}.")
+    if collections:
+        extra["x-collections"] = {path: rule.to_contract() for path, rule in collections.items()}
+    return {"operation_id": operation_id, "description": description, "openapi_extra": extra}

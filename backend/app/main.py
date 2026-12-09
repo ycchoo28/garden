@@ -11,7 +11,7 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
-from app.composition import MODULES, PORTS, InstalledModule
+from app.composition import MODULES, PORTS, InstalledModule, check_paged_sorts
 from app.config import get_settings
 from app.core.users import ROLE_NAMES, advertise_permissions
 from app.eval_clock import install_eval_clock
@@ -64,6 +64,7 @@ def create_app(modules: tuple[InstalledModule, ...] = MODULES) -> FastAPI:
     )
     # A role that grants a permission no module declares stops the app before it serves anything.
     check_roles_declare_permissions(roles, permissions)
+    check_paged_sorts(modules)
 
     app = FastAPI(
         title="Garden",

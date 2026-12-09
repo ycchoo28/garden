@@ -15,17 +15,23 @@ from app.modules.budgets.lines.schemas import (
 from app.modules.budgets.lines.service import BudgetLinesService, get_lines_service
 from app.shared.months import YEAR_MONTH_PATTERN
 from app.shared.operations import op
+from app.shared.paging import Bounded
 
 router = APIRouter()
+
+SPEND_CATEGORIES = Bounded(
+    cap=len(CATEGORIES), reason="The categories are a fixed list in the code, CATEGORIES."
+)
 
 
 @router.get(
     "/categories",
-    response_model=list[str],
+    response_model=SPEND_CATEGORIES.list_of(str),
     **op(
         "budgets.category.list",
         "List the spend categories that budget lines and claim lines use.",
         confirm=False,
+        collections={"$": SPEND_CATEGORIES},
     ),
 )
 async def list_categories(

@@ -1,0 +1,26 @@
+"""Business rules of the list. Scope the rows to what the caller may see here."""
+
+from typing import Annotated
+
+from fastapi import Depends
+
+from app.modules.__NAME__.listing.repository import ListingRepository, get_listing_repository
+from app.modules.__NAME__.listing.schemas import EntryOut
+
+
+class ListingService:
+    def __init__(self, repository: ListingRepository) -> None:
+        self._repository = repository
+
+    async def page(self, limit: int, *, offset: int, name_prefix: str | None) -> list[EntryOut]:
+        rows = await self._repository.page(limit, offset=offset, name_prefix=name_prefix)
+        return [EntryOut(id=str(row.id), name=row.name) for row in rows]
+
+    async def count(self, *, name_prefix: str | None) -> int:
+        return await self._repository.count(name_prefix=name_prefix)
+
+
+def get_listing_service(
+    repository: Annotated[ListingRepository, Depends(get_listing_repository)],
+) -> ListingService:
+    return ListingService(repository)
