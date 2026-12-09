@@ -178,6 +178,10 @@ def add_generated(
         if tree.exists(path):
             continue
         leaf = tree.add(path, tool.summary)
+        # A paged tool's summary already names its result.
+        leaf.description = " ".join(
+            filter(None, (tool.summary, None if tool.paging else tool.returns))
+        )
         tool_arguments(leaf, tool)
         leaf.set_defaults(handler=handler_factory(tool))
 

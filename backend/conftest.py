@@ -23,6 +23,7 @@ from app.seed import seed
 from app.shared.clock import get_clock
 from app.shared.db import session_factory
 from tests.fakes import FakeIdentity, MovableClock
+from tests.result_shapes import check_results
 
 BACKEND_ROOT = Path(__file__).resolve().parent
 
@@ -62,6 +63,7 @@ def app(identity: FakeIdentity, clock: MovableClock) -> FastAPI:
     built = create_app()
     built.dependency_overrides[get_identity_provider] = lambda: identity
     built.dependency_overrides[get_clock] = lambda: clock
+    check_results(built)
     return built
 
 

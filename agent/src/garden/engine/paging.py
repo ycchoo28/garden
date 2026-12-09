@@ -37,8 +37,14 @@ def paging_line(rule: dict[str, Any]) -> str:
     return line
 
 
-def partial_note(rule: dict[str, Any] | None, result: object) -> str | None:
-    """What to tell the agent when the result holds only a part of the list, otherwise None."""
+def partial_note(
+    rule: dict[str, Any] | None, result: object, *, as_flag: bool = False
+) -> str | None:
+    """What to tell the agent when the result holds only a part of the list, otherwise None.
+
+    With `as_flag`, the way on is written as the command's flag with its value, for a person whose
+    output does not show `next`.
+    """
     if rule is None or not is_object(result) or not is_list(result.get("items")):
         return None
     count = len(as_list(result.get("items")))
@@ -50,11 +56,11 @@ def partial_note(rule: dict[str, Any] | None, result: object) -> str | None:
     if following is None:
         return f"{shown}. This is the last page, not the whole list."
     mode = _mode(rule)
-    value = following if mode == "offset" else "the value of next"
-    note = (
-        f"{shown}. This is not the whole list: call again with {mode} set to {value} and the "
-        "same filters."
-    )
+    if as_flag:
+        way_on = f"--{mode} {following}"
+    else:
+        way_on = f"{mode} set to {following if mode == 'offset' else 'the value of next'}"
+    note = f"{shown}. This is not the whole list: call again with {way_on} and the same filters."
     if mode == "offset":
         note += " If total changes, start again from the first page."
     return note
