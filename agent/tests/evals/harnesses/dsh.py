@@ -306,7 +306,7 @@ class DshHarness:
                 render_patch(
                     template.read_text(encoding="utf-8"),
                     garden_command=str(garden_launcher),
-                    base_url=f"{portal_url.rstrip('/')}/api/agent/model/v1",
+                    base_url=f"{setup.gateway_url.rstrip('/')}/api/agent/model/v1",
                     model=setup.model,
                 )
             ),

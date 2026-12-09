@@ -6,7 +6,6 @@ import hashlib
 import json
 import os
 import re
-import secrets
 import shutil
 import socket
 import subprocess
@@ -17,9 +16,7 @@ import uuid
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import cast
-from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit, urlunsplit
-from urllib.request import Request, urlopen
 
 from garden.trace_contract import (
     GARDEN_EVAL_RUN_ID_ENV,
@@ -32,17 +29,21 @@ from tests.evals.artifacts import (
     snapshot_workspace,
 )
 from tests.evals.embedding import ensure_embedding_server
+from tests.evals.fixtures import Facts, FixtureContext
 from tests.evals.grading import DraftClaimGrader, GraderResult, api_json, trial_passed
 from tests.evals.harness import DshHarnessAdapter
 from tests.evals.knowledge_grading import AnswerJudgeGrader, JudgeModel
+from tests.evals.proxy import EvalProxy
 from tests.evals.task_types import EvalTask, ReferenceSolution
 from tests.evals.tasks import ClaimDraftTask
 from tests.evals.telemetry import EvalTelemetry
+from tests.evals.workspace_files import write_trial_files
 from tests.shared.paths import AGENT_ROOT, REPO
 from tests.shared.stack import Services, free_port, psql, wait_for
 from tests.shared.transcript import StepFailed
 
 TEMPLATE_DB = "garden_agent_eval_template"
+GRADER_PERSON = "dev.admin@fernhill.example"
 OWNED_DB = re.compile(r"^garden_agent_eval_(?:template|[a-z0-9-]+)$")
 OUTPUT = AGENT_ROOT / "dist" / "evals"
 RUNS = OUTPUT / "runs"
@@ -215,11 +216,16 @@ def new_database(name: str, *, template: str | None = None) -> None:
     psql("postgres", f'create database "{name}"{clause}')
 
 
-def _template_marker() -> str:
+def template_name(task: EvalTask) -> str:
+    """The template a trial of this task is cloned from: one per seed, so neither is rebuilt."""
+    return f"{TEMPLATE_DB}-demo" if task.requires_embedding else TEMPLATE_DB
+
+
+def _template_marker(template: str) -> str:
     return psql(
         "postgres",
         "select coalesce(shobj_description(oid, 'pg_database'), '') "
-        f"from pg_database where datname = '{TEMPLATE_DB}'",
+        f"from pg_database where datname = '{template}'",
     )
 
 
@@ -229,7 +235,6 @@ def _backend_env(
     base_env: dict[str, str],
     model_env: dict[str, str] | None = None,
     *,
-    public_url: str | None = None,
     run_id: str | None = None,
     trial_id: str | None = None,
 ) -> dict[str, str]:
@@ -246,9 +251,10 @@ def _backend_env(
             "GARDEN_OIDC_CLIENT_SECRET": base_env.get(
                 "GARDEN_OIDC_CLIENT_SECRET", "garden-dev-secret"
             ),
-            "GARDEN_PUBLIC_URL": public_url
-            or base_env.get("GARDEN_PUBLIC_URL", "http://localhost:55173"),
+            "GARDEN_PUBLIC_URL": base_env.get("GARDEN_PUBLIC_URL", "http://localhost:55173"),
             "GARDEN_FILES_ROOT": str(files_root),
+            # Task fixtures may move the time this API reads.
+            "GARDEN_EVAL_CLOCK": "true",
             GEN_AI_CAPTURE_CONTENT_ENV: base_env.get(GEN_AI_CAPTURE_CONTENT_ENV, "SPAN_ONLY"),
         }
     )
@@ -271,12 +277,10 @@ def start_api(
     services: Services,
     model_env: dict[str, str] | None = None,
     *,
-    public_url: str | None = None,
-    port: int | None = None,
     run_id: str | None = None,
     trial_id: str | None = None,
 ) -> str:
-    port = port or free_port()
+    port = free_port()
     files_root.mkdir(parents=True, exist_ok=True)
     process = services.start(
         ["uv", "run", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port)],
@@ -286,7 +290,6 @@ def start_api(
             files_root,
             base_env,
             model_env,
-            public_url=public_url,
             run_id=run_id,
             trial_id=trial_id,
         ),
@@ -299,110 +302,15 @@ def start_api(
     return url
 
 
-def _start_web(
-    api_url: str,
-    web_url: str,
-    base_env: dict[str, str],
-    log: Path,
-    services: Services,
-) -> None:
-    web_env = {key: value for key, value in base_env.items() if not key.startswith("GARDEN_")}
-    web_env["GARDEN_E2E_API_URL"] = api_url
-    port = urlsplit(web_url).port
-    if port is None:
-        raise StepFailed("The trial web URL has no port.")
-    process = services.start(
-        ["bun", "run", "dev", "--strictPort", "--host", "127.0.0.1", "--port", str(port)],
-        cwd=REPO / "frontend",
-        env=web_env,
-        log=log,
-    )
-    wait_for(web_url, timeout=120)
-    if process.poll() is not None:
-        raise StepFailed(f"The trial web app exited during startup. See {log}.")
+def _create_agent_login(api_url: str, subject: str, device: str) -> str:
+    return FixtureContext(api_url, Path()).as_person(subject).create_agent_login(device)
 
 
-def _request_json(
-    url: str,
-    *,
-    method: str,
-    body: dict[str, object] | None = None,
-    cookie: str | None = None,
-) -> tuple[int, object]:
-    data = None if body is None else json.dumps(body).encode()
-    request = Request(url, data=data, method=method)
-    if data is not None:
-        request.add_header("Content-Type", "application/json")
-    if cookie is not None:
-        request.add_header("Cookie", cookie)
-    try:
-        with urlopen(request, timeout=30) as response:
-            return response.status, cast(object, json.loads(response.read()))
-    except HTTPError as error:
-        content = error.read()
-        try:
-            response = cast(object, json.loads(content or b"null"))
-        except json.JSONDecodeError:
-            response = {"detail": content.decode("utf-8", "replace")}
-        return error.code, response
-    except (URLError, TimeoutError, json.JSONDecodeError) as error:
-        raise StepFailed(
-            f"Could not create a trial Agent login through the API: {error}."
-        ) from error
-
-
-def _create_agent_login(api_url: str, database: str, subject: str, device: str) -> str:
-    browser_token = secrets.token_urlsafe(32)
-    hashed = hashlib.sha256(browser_token.encode()).hexdigest()
-    escaped_subject = subject.replace("'", "''")
-    psql(
-        database,
-        "insert into users.web_session (token_hash, person_id, created_at, last_seen_at) "
-        f"select '{hashed}', id, now(), now() from users.person "
-        f"where subject = '{escaped_subject}'",
-    )
-    if (
-        psql(
-            database,
-            f"select count(*) from users.web_session where token_hash = '{hashed}'",
-        )
-        != "1"
-    ):
-        raise StepFailed(f"The seeded person {subject!r} was not found for the trial Agent login.")
-    status, response = _request_json(
-        f"{api_url}/api/agent/my-logins",
-        method="POST",
-        cookie=f"garden_session={browser_token}",
-        body={"device": device, "expires_in_days": 30},
-    )
-    response_object = _as_object(response)
-    token = response_object.get("token") if response_object is not None else None
-    if status != 201 or not isinstance(token, str):
-        raise StepFailed(
-            f"The API could not create the trial Agent login for {subject!r} (HTTP {status})."
-        )
-    return token
-
-
-def _create_person_session(database: str, subject: str) -> str:
-    browser_token = secrets.token_urlsafe(32)
-    hashed = hashlib.sha256(browser_token.encode()).hexdigest()
-    escaped_subject = subject.replace("'", "''")
-    psql(
-        database,
-        "insert into users.web_session (token_hash, person_id, created_at, last_seen_at) "
-        f"select '{hashed}', id, now(), now() from users.person "
-        f"where subject = '{escaped_subject}'",
-    )
-    if (
-        psql(
-            database,
-            f"select count(*) from users.web_session where token_hash = '{hashed}'",
-        )
-        != "1"
-    ):
-        raise StepFailed(f"The seeded person {subject!r} was not found for the browser session.")
-    return browser_token
+def fresh_logins(fixtures: FixtureContext, task: EvalTask) -> tuple[str, str]:
+    """New agent and grader logins, for a trial whose setup moved the clock past the old ones."""
+    acting = fixtures.as_person(task.asking_person).create_agent_login(f"garden-eval-{task.id}")
+    grader = fixtures.as_person(GRADER_PERSON).create_agent_login("garden-eval-grader")
+    return acting, grader
 
 
 def ensure_template(
@@ -410,8 +318,9 @@ def ensure_template(
 ) -> dict[str, str]:
     fingerprint = _template_fingerprint(task, embedder)
     marker = f"garden-agent-eval-template:{embedder}:{fingerprint}"
-    login_file = output / "template-logins.json"
-    if _template_marker() == marker and login_file.is_file():
+    template = template_name(task)
+    login_file = output / f"{template.removeprefix('garden_agent_eval_')}-logins.json"
+    if _template_marker(template) == marker and login_file.is_file():
         try:
             logins = _as_object(cast(object, json.loads(login_file.read_text(encoding="utf-8"))))
             if (
@@ -419,28 +328,19 @@ def ensure_template(
                 and logins.get("acting_subject") == task.asking_person
                 and isinstance(logins.get("acting"), str)
                 and isinstance(logins.get("grader"), str)
-                and (
-                    not isinstance(task, ClaimDraftTask)
-                    or isinstance(logins.get("person_session"), str)
-                )
             ):
                 acting = logins["acting"]
                 grader = logins["grader"]
                 assert isinstance(acting, str) and isinstance(grader, str)
-                cached_logins = {"acting": acting, "grader": grader}
-                if isinstance(task, ClaimDraftTask):
-                    person_session = logins["person_session"]
-                    assert isinstance(person_session, str)
-                    cached_logins["person_session"] = person_session
-                return cached_logins
+                return {"acting": acting, "grader": grader}
         except (OSError, json.JSONDecodeError):
             pass
 
-    if _database_exists(TEMPLATE_DB):
-        drop_owned_database(TEMPLATE_DB)
-    new_database(TEMPLATE_DB)
+    if _database_exists(template):
+        drop_owned_database(template)
+    new_database(template)
     try:
-        template_env = _backend_env(TEMPLATE_DB, output / "template-files", env)
+        template_env = _backend_env(template, output / f"{template}-files", env)
         seed_modules = (
             ("app.migrate", "app.demo_seed")
             if task.requires_embedding
@@ -466,7 +366,7 @@ def ensure_template(
             services = Services()
             try:
                 api_url = start_api(
-                    TEMPLATE_DB,
+                    template,
                     temp / "files",
                     temp / "api.log",
                     env,
@@ -476,27 +376,21 @@ def ensure_template(
                     "acting_subject": task.asking_person,
                     "acting": _create_agent_login(
                         api_url,
-                        TEMPLATE_DB,
                         task.asking_person,
                         "garden-eval-task",
                     ),
                     "grader": _create_agent_login(
                         api_url,
-                        TEMPLATE_DB,
-                        "dev.admin@fernhill.example",
+                        GRADER_PERSON,
                         "garden-eval-grader",
                     ),
                 }
-                if isinstance(task, ClaimDraftTask):
-                    logins["person_session"] = _create_person_session(
-                        TEMPLATE_DB, task.asking_person
-                    )
             finally:
                 services.stop_all()
 
         psql(
             "postgres",
-            f"comment on database \"{TEMPLATE_DB}\" is '{marker}'",
+            f"comment on database \"{template}\" is '{marker}'",
         )
         login_file.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(login_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -506,7 +400,7 @@ def ensure_template(
         login_file.chmod(0o600)
         return logins
     except Exception:
-        drop_owned_database(TEMPLATE_DB)
+        drop_owned_database(template)
         raise
 
 
@@ -518,6 +412,7 @@ def grade_task(
     answer: str,
     reference: bool,
     judge: JudgeModel | None = None,
+    facts: Facts | None = None,
 ) -> list[GraderResult]:
     results: list[GraderResult] = []
     for grader in task.graders:
@@ -540,6 +435,7 @@ def grade_task(
                     grader_token,
                     cast(ClaimDraftTask, task),
                     answer=answer,
+                    facts=facts,
                 )
             )
     return results
@@ -641,105 +537,73 @@ def run_trial(
     artifacts: list[dict[str, object]] = []
     services = Services()
     try:
-        new_database(database, template=TEMPLATE_DB)
+        new_database(database, template=template_name(task))
         db_created = True
         with tempfile.TemporaryDirectory(prefix=f"garden-eval-{trial_id}-") as temp_name:
             temp = Path(temp_name)
-            web_url: str | None = None
-            if isinstance(task, ClaimDraftTask):
-                api_port = free_port()
-                web_port = free_port()
-                web_url = f"http://127.0.0.1:{web_port}"
-                api_url = start_api(
-                    database,
-                    temp / "files",
-                    output / "logs" / f"{trial_id}.log",
-                    env,
-                    services,
-                    public_url=web_url,
-                    port=api_port,
-                    run_id=run_id,
-                    trial_id=trial_id,
-                )
-            else:
-                api_url = start_api(
-                    database,
-                    temp / "files",
-                    output / "logs" / f"{trial_id}.log",
-                    env,
-                    services,
-                    run_id=run_id,
-                    trial_id=trial_id,
-                )
-            if web_url is not None:
-                _start_web(
-                    api_url,
-                    web_url,
-                    env,
-                    output / "logs" / f"{trial_id}-web.log",
-                    services,
-                )
+            api_url = start_api(
+                database,
+                temp / "files",
+                output / "logs" / f"{trial_id}.log",
+                env,
+                services,
+                run_id=run_id,
+                trial_id=trial_id,
+            )
             adapter: DshHarnessAdapter | None = None
             workspace = temp / "workspace"
             before_workspace: dict[str, str] = {}
             before_claims: dict[str, object] = {}
-            try:
-                traceparent = EvalTelemetry.traceparent()
-                if isinstance(task, ClaimDraftTask):
-                    if web_url is None:
-                        raise StepFailed("The confirmation trial has no web URL.")
+            write_trial_files(task, workspace)
+            fixtures = FixtureContext(api_url, workspace)
+            fixtures.set_up(task.setup)
+            acting_token, grader_token = logins["acting"], logins["grader"]
+            if fixtures.clock_moved:
+                acting_token, grader_token = fresh_logins(fixtures, task)
+            with EvalProxy(task, fixtures) as proxy:
+                try:
                     adapter = DshHarnessAdapter(
                         task,
-                        portal_url=api_url,
-                        database=database,
-                        public_url=web_url,
-                        oidc_url=env.get("GARDEN_OIDC_ISSUER", "http://127.0.0.1:55081/default"),
+                        portal_url=proxy.url,
                         home=temp / "home",
                         workspace=workspace,
-                        media=temp / "media",
-                        acting_token=logins["acting"],
-                        person_session=logins["person_session"],
-                        traceparent=traceparent,
+                        acting_token=acting_token,
+                        fixtures=fixtures,
+                        confirmations=proxy.confirmations,
+                        traceparent=EvalTelemetry.traceparent(),
                     )
-                else:
-                    adapter = DshHarnessAdapter(
-                        task,
-                        portal_url=api_url,
-                        database=database,
-                        home=temp / "home",
-                        workspace=workspace,
-                        acting_token=logins["acting"],
-                        traceparent=traceparent,
-                    )
-                before_workspace = snapshot_workspace(workspace)
-                before_claims = snapshot_claims(api_url, logins["acting"])
-                answer = adapter.run_reference(solution)
-                if isinstance(task, ClaimDraftTask):
-                    adapter.verify_confirmations()
-                exit_code = 0
-            except Exception as failure:
-                error = f"Reference solution failed: {failure}"
-            finally:
-                if adapter is not None:
-                    tool_calls = adapter.tool_calls
-                    try:
-                        adapter.close()
-                    except Exception as failure:
-                        if error is None:
-                            error = f"Harness cleanup failed: {failure}"
+                    before_workspace = snapshot_workspace(workspace)
+                    before_claims = snapshot_claims(api_url, acting_token)
+                    answer = adapter.run_reference(solution)
+                    unconfirmed = proxy.confirmations.failure()
+                    if unconfirmed is not None:
+                        raise StepFailed(unconfirmed)
+                    exit_code = 0
+                except Exception as failure:
+                    error = f"Reference solution failed: {failure}"
+                finally:
+                    if adapter is not None:
+                        tool_calls = adapter.tool_calls
+                        try:
+                            adapter.close()
+                        except Exception as failure:
+                            if error is None:
+                                error = f"Harness cleanup failed: {failure}"
+                proxy.check_fixtures()
             artifacts = collect_trial_artifacts(
                 workspace=workspace,
                 before_workspace=before_workspace,
                 api_url=api_url,
-                token=logins["acting"],
+                token=acting_token,
                 before_claims=before_claims,
             )
             graders = grade_task(
                 task,
                 api_url,
-                logins["grader"],
+                grader_token,
                 answer=answer,
                 reference=True,
+                facts=fixtures.facts,
             )
     except Exception as failure:
         error = f"Trial setup failed: {failure}"

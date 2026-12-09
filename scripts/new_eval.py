@@ -16,6 +16,7 @@ def _render_task_module(task_id: str, module_slug: str, const_name: str, area: s
 
 from __future__ import annotations
 
+from tests.evals.fixtures import Facts
 from tests.evals.grading import DraftClaimGrader, GraderResult
 from tests.evals.knowledge_grading import AnswerJudgeGrader, JudgeDecision, ScriptedJudgeModel
 from tests.evals.tasks import ClaimDraftTask, ReferenceContext
@@ -34,8 +35,9 @@ class {const_name.title().replace("_", "")}StateGrader(DraftClaimGrader):
         *,
         answer: str | None = None,
         reference: bool = False,
+        facts: Facts | None = None,
     ) -> GraderResult:
-        del base_url, token, task, answer, reference
+        del base_url, token, task, answer, reference, facts
         # TODO: Replace with real API/database verification (never inspect `answer` here).
         return GraderResult(self.id, "fail", "TODO: implement deterministic state check.")
 

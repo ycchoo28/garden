@@ -14,6 +14,70 @@ from tests.evals.knowledge_grading import AnswerJudgeGrader
 from tests.evals.registry import TASKS
 
 SPEAKER_PREFIX = re.compile(r"^[A-Z][a-z]+ asks:")
+EVALS = Path(__file__).parent
+# The runner creates and drops trial databases. Nothing else in the evals may reach SQL.
+DATABASE_OWNER = "runner.py"
+
+
+def _eval_modules() -> dict[str, ast.Module]:
+    return {
+        path.relative_to(EVALS).as_posix(): ast.parse(path.read_text(encoding="utf-8"))
+        for path in sorted(EVALS.rglob("*.py"))
+        if not path.name.startswith("test_") and path.name != "trial_world.py"
+    }
+
+
+def _reaches_sql(tree: ast.Module) -> bool:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            names = {f"{node.module}.{alias.name}" for alias in node.names}
+        elif isinstance(node, ast.Import):
+            names = {alias.name for alias in node.names}
+        elif isinstance(node, ast.Attribute):
+            names = {node.attr}
+        else:
+            continue
+        if any(name.split(".")[-1] in {"psql", "stack"} for name in names):
+            return True
+    return False
+
+
+def _defines_tasks(tree: ast.Module) -> bool:
+    return any(
+        isinstance(node, ast.keyword)
+        and node.arg == "id"
+        and isinstance(node.value, ast.Constant)
+        and node.value.value in TASKS
+        for node in ast.walk(tree)
+    )
+
+
+def _is_task_id(node: ast.AST) -> bool:
+    if isinstance(node, ast.Attribute) and node.attr == "id":
+        return isinstance(node.value, ast.Name) and node.value.id.endswith("task")
+    return isinstance(node, ast.Name) and node.id == "task_id"
+
+
+def _is_fixed_value(node: ast.AST) -> bool:
+    """A value written down in the source, as opposed to another id met at run time."""
+    if isinstance(node, ast.Constant | ast.Tuple | ast.Set | ast.List):
+        return True
+    if isinstance(node, ast.Attribute):
+        node = node.value
+    return isinstance(node, ast.Name) and node.id.isupper()
+
+
+def _singles_out_a_task(tree: ast.Module) -> bool:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and node.value in TASKS:
+            return True
+        if isinstance(node, ast.Compare):
+            sides = [node.left, *node.comparators]
+            if any(map(_is_task_id, sides)) and any(map(_is_fixed_value, sides)):
+                return True
+        if isinstance(node, ast.Match) and _is_task_id(node.subject):
+            return True
+    return False
 
 
 def _reads_answer_parameter(grader_type: type[object]) -> bool:
@@ -139,3 +203,51 @@ def test_reference_answer_judges_accept_natural_paraphrases_and_reject_wrong(
         assert result.verdict == "pass", f"{task_id}/{grader_id} rejected paraphrase: {good!r}"
     bad_result = grader.grade("", "", task, answer=bad_answer, reference=True)
     assert bad_result.verdict == "fail", f"{task_id}/{grader_id} accepted wrong answer."
+
+
+def test_fixtures_change_the_trial_world_only_through_the_api() -> None:
+    offenders = [
+        name
+        for name, tree in _eval_modules().items()
+        if name != DATABASE_OWNER and _reaches_sql(tree)
+    ]
+    assert offenders == [], (
+        f"Fixtures act as people through `FixtureContext`, never SQL: {offenders}"
+    )
+
+
+def test_runner_modules_treat_every_task_alike() -> None:
+    offenders = [
+        name
+        for name, tree in _eval_modules().items()
+        if not _defines_tasks(tree) and _singles_out_a_task(tree)
+    ]
+    assert offenders == [], (
+        f"Declare what a task needs as its `setup` or `during`, not in the runner: {offenders}"
+    )
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from tests.shared.stack import psql",
+        "from tests.shared import stack",
+        "import tests.shared.stack",
+        "from tests.evals import runner\nrunner.psql('db', 'delete from claims.line')",
+    ],
+)
+def test_the_sql_guardrail_catches(source: str) -> None:
+    assert _reaches_sql(ast.parse(source))
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'if task.id == "which-budget-line-is-over": pass',
+        "if template_task.id in WITHDRAWALS: pass",
+        'SPECIAL = {"recover-claim-version-conflict"}',
+        "match task.id:\n    case _: pass",
+    ],
+)
+def test_the_task_id_guardrail_catches(source: str) -> None:
+    assert _singles_out_a_task(ast.parse(source))

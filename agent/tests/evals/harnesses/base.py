@@ -90,7 +90,10 @@ class TrialSetup:
 
     task: EvalTask
     model: str
+    # Where the agent's MCP server reaches Garden: the trial's eval proxy.
     portal_url: str
+    # Where a harness that uses Garden's model gateway sends its model requests: the trial API.
+    gateway_url: str
     acting_token: str
     home: Path
     workspace: Path
