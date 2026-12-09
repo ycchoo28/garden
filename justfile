@@ -197,7 +197,7 @@ backend-check:
     cd backend && uv run pyright
     cd backend && uv run lint-imports
     cd backend && uv run python ../scripts/check_backend_architecture.py
-    cd backend && uv run pytest tests/architecture/test_feature_boundaries.py tests/architecture/test_paging_rules.py tests/architecture/test_collections.py -q
+    cd backend && uv run pytest tests/architecture/test_feature_boundaries.py tests/architecture/test_paging_rules.py tests/architecture/test_collections.py tests/architecture/test_agent_rules.py -q
 
 # The garden CLI package: format, lint and strict types.
 agent-check:
