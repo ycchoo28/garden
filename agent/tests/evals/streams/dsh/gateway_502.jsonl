@@ -1,0 +1,6 @@
+{"type":"session","sessionId":"session-recorded","cwd":"/trial/workspace"}
+{"type":"status","phase":"turn_start","turn":1}
+{"type":"status","phase":"step_start","turn":1,"step":1}
+{"type":"status","phase":"step_end","turn":1,"step":1,"usage":{"inputTokens":0,"outputTokens":0,"totalTokens":0}}
+{"type":"status","phase":"turn_end","turn":1,"reason":{"kind":"error","error":{"message":"502 {\"type\":\"about:blank\",\"title\":\"Bad Gateway\",\"status\":502,\"instance\":\"/api/agent/model/v1/chat/completions\",\"detail\":\"The upstream model could not answer.\"}","code":"SERVER"}}}
+{"type":"final","text":""}

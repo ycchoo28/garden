@@ -78,6 +78,38 @@
         "type": "Utf8"
       },
       {
+        "name": "harness",
+        "type": "Utf8"
+      },
+      {
+        "name": "harness_version",
+        "type": "Utf8"
+      },
+      {
+        "name": "outcome",
+        "type": "Utf8"
+      },
+      {
+        "name": "effort",
+        "type": "Utf8"
+      },
+      {
+        "name": "mcp_verified",
+        "type": "Boolean"
+      },
+      {
+        "name": "cost_usd",
+        "type": "Float64"
+      },
+      {
+        "name": "judge_model",
+        "type": "Utf8"
+      },
+      {
+        "name": "same_family_judge_allowed",
+        "type": "Boolean"
+      },
+      {
         "name": "graders",
         "type": "Utf8"
       },

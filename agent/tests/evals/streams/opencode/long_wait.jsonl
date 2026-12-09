@@ -1,0 +1,4 @@
+{"type": "eval.mcp", "servers": []}
+{"type":"step_start","timestamp":1796766475672,"sessionID":"ses_da85f5b94ffesfvAoCJvlAEuNv","part":{"id":"prt_257a0a598001K2KJizCB0tfez5","sessionID":"ses_da85f5b94ffesfvAoCJvlAEuNv","messageID":"msg_257a0a56d001woXZBNGMiZD7Z9","type":"step-start"}}
+{"type": "error", "error": {"type": "provider.rate-limit", "message": "Rate limit reached.", "status": 429, "response": {"body": "{\"error\": {\"type\": \"rate_limit_exceeded\", \"message\": \"Rate limit reached.\"}}"}}}
+{"type": "eval.sessions", "sessions": [{"parentID": null, "outcome": null, "cost": 0, "tokens": {"input": 0, "output": 0, "reasoning": 0, "cache": {"read": 0, "write": 0}}}]}

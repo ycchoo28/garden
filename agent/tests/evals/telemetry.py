@@ -55,6 +55,12 @@ def _endpoint(environ: Mapping[str, str], signal: str) -> str | None:
     return None
 
 
+def trace_export(environ: Mapping[str, str]) -> tuple[str, dict[str, str]] | None:
+    """Where this run's spans go and the headers that send needs, if they go anywhere."""
+    endpoint = _endpoint(environ, "TRACES")
+    return None if endpoint is None else (endpoint, _headers(environ, "TRACES"))
+
+
 class EvalTelemetry:
     """Collect each trial under a named span and export its record as a correlated log."""
 
@@ -104,6 +110,8 @@ class EvalTelemetry:
         area: str,
         model: str,
         repeat: int,
+        harness: str | None = None,
+        harness_version: str | None = None,
     ) -> Generator[Span, None, None]:
         attributes: dict[str, str | int] = {
             GARDEN_EVAL_RUN_ID: run_id,
@@ -114,6 +122,11 @@ class EvalTelemetry:
             "gen_ai.request.model": model,
             "garden.eval.repeat": repeat,
         }
+        # Scripted reference trials run no harness.
+        if harness is not None:
+            attributes["garden.eval.harness"] = harness
+        if harness_version is not None:
+            attributes["garden.eval.harness_version"] = harness_version
         with self._tracer.start_as_current_span(
             f"{task_id} / {model} / {repeat}", attributes=attributes
         ) as span:

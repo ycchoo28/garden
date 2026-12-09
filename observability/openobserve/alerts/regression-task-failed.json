@@ -1,12 +1,12 @@
 {
   "name": "garden_regression_task_failed",
-  "description": "Fires when a real model trial fails for a regression task. Reference runs are excluded because their wrong solution is expected to fail.",
+  "description": "Fires when a real model trial fails for a regression task, one result per task, harness and model. Infrastructure errors do not count. Reference runs are excluded because their wrong solution is expected to fail.",
   "stream_type": "logs",
   "stream_name": "garden_eval_trials",
   "is_real_time": false,
   "query_condition": {
     "type": "sql",
-    "sql": "SELECT task_id, COUNT(*) AS failures FROM \"garden_eval_trials\" WHERE suite = 'regression' AND passed = false AND aborted = false AND model <> 'reference' GROUP BY task_id"
+    "sql": "SELECT task_id, COALESCE(NULLIF(harness, ''), 'dsh') AS harness_name, model, COUNT(*) AS failures FROM \"garden_eval_trials\" WHERE suite = 'regression' AND passed = false AND aborted = false AND model <> 'reference' AND COALESCE(outcome, '') <> 'infrastructure_error' GROUP BY task_id, COALESCE(NULLIF(harness, ''), 'dsh'), model"
   },
   "trigger_condition": {
     "period": 5,

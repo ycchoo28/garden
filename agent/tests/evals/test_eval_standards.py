@@ -57,11 +57,11 @@ def test_natural_language_graders_must_use_answer_judge_grader() -> None:
     )
 
 
-def test_model_harness_does_not_inject_agents_md_hints() -> None:
-    harness_path = Path(__file__).with_name("model_harness.py")
-    content = harness_path.read_text(encoding="utf-8")
+@pytest.mark.parametrize("source", ["harnesses/dsh.py", "workspace_files.py"])
+def test_model_harness_does_not_inject_agents_md_hints(source: str) -> None:
+    content = (Path(__file__).parent / source).read_text(encoding="utf-8")
     assert "AGENTS.md" not in content, (
-        "model_harness.py must not write AGENTS.md or inject task-specific hints into DSH_HOME."
+        f"{source} must not write AGENTS.md or inject task-specific hints into a trial."
     )
 
 
