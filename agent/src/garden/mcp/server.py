@@ -5,10 +5,15 @@ to stderr.
 Annotations come from the tool: reads say readOnlyHint, ordinary saves say destructiveHint false,
 and critical routes say destructiveHint true. A critical call also waits for the person's approval
 in the browser, and its link is sent as a log notification meanwhile (ADR 0012).
+
+The portal's contract can change during a conversation. A call that does not fit the current input
+schema is answered with the invalid fields and that schema, and the stdio server says when the tool
+list it gave out has changed. The hosted endpoint keeps no session, so it makes no such promise.
 """
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import sys
@@ -20,6 +25,7 @@ from opentelemetry.trace import Status, StatusCode
 
 from garden import __version__
 from garden.engine import Engine, Notify, Tool, partial_note
+from garden.mcp.validation import argument_errors
 from garden.shared import GardenError, as_object, is_object
 from garden.trace_contract import (
     GARDEN_AGENT_FLAG,
@@ -51,13 +57,17 @@ INVALID_PARAMS = -32602
 def serve(engine: Engine, stdin: TextIO, stdout: TextIO, stderr: TextIO | None = None) -> int:
     notify = _notifier(stdout, stderr or sys.stderr)
     protocol_version = PROTOCOL_VERSION
+    # The tool list the client was last given or told about.
+    advertised: list[dict[str, Any]] | None = None
     for line in stdin:
         line = line.strip()
         if not line:
             continue
         try:
+            # Bytes that were not UTF-8 arrive as lone surrogates, which do not encode.
+            line.encode("utf-8")
             message = json.loads(line)
-        except json.JSONDecodeError:
+        except (UnicodeEncodeError, json.JSONDecodeError):
             _send(
                 stdout,
                 {
@@ -79,15 +89,33 @@ def serve(engine: Engine, stdin: TextIO, stdout: TextIO, stderr: TextIO | None =
                 },
             )
             continue
-        reply = handle(engine, message, notify=notify, protocol_version=protocol_version)
+        reply = handle(
+            engine,
+            message,
+            notify=notify,
+            protocol_version=protocol_version,
+            list_changed=True,
+        )
+        if reply is not None and message.get("method") == "initialize" and "result" in reply:
+            protocol_version = reply["result"]["protocolVersion"]
+        listed = message.get("method") == "tools/list" and reply is not None and "result" in reply
+        tools = engine.cached_tools()
+        if tools is not None and (listed or advertised is not None):
+            current = _describe_all(engine, tools, protocol_version)
+            if not listed and current != advertised:
+                _send(stdout, {"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
+            advertised = current
         if reply is not None:
-            if message.get("method") == "initialize" and "result" in reply:
-                protocol_version = reply["result"]["protocolVersion"]
             _send(stdout, reply)
     return 0
 
 
 def serve_stdio(engine: Engine) -> int:
+    # MCP is UTF-8, but redirected stdio on Windows can start as cp1252.
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            errors = "surrogateescape" if stream is sys.stdin else "backslashreplace"
+            stream.reconfigure(encoding="utf-8", errors=errors)
     return serve(engine, sys.stdin, sys.stdout)
 
 
@@ -119,10 +147,12 @@ def handle(
     notify: Notify | None = None,
     cancel_event: threading.Event | None = None,
     protocol_version: str = PROTOCOL_VERSION,
+    list_changed: bool = False,
 ) -> dict[str, Any] | None:
     """One message in, one reply out. Notifications have no id and get no reply.
 
-    `protocol_version` is the one this client agreed on, which the transport keeps.
+    `protocol_version` is the one this client agreed on, which the transport keeps. A transport
+    sets `list_changed` when it will tell the client that the tool list changed.
     """
     method = message.get("method")
     request_id = message.get("id")
@@ -136,7 +166,12 @@ def handle(
             "error": {"code": INVALID_PARAMS, "message": "Params must be an object."},
         }
     try:
-        result = _dispatch(engine, str(method), raw_params, notify, cancel_event, protocol_version)
+        if method == "initialize":
+            result = _initialize(raw_params, list_changed=list_changed)
+        else:
+            result = _dispatch(
+                engine, str(method), raw_params, notify, cancel_event, protocol_version
+            )
     except _ProtocolError as error:
         return {
             "jsonrpc": "2.0",
@@ -167,28 +202,31 @@ def _dispatch(
     cancel_event: threading.Event | None,
     protocol_version: str,
 ) -> dict[str, Any]:
-    if method == "initialize":
-        requested = str(params.get("protocolVersion", PROTOCOL_VERSION))
-        version = requested if requested in SUPPORTED_VERSIONS else PROTOCOL_VERSION
-        return {
-            "protocolVersion": version,
-            "capabilities": {"tools": {"listChanged": False}, "logging": {}},
-            "serverInfo": {"name": "garden", "version": __version__},
-            "instructions": "Tools come from the Garden portal, limited to what the person may do.",
-        }
     if method == "ping":
         return {}
     if method == "tools/list":
-        with_output = protocol_version in OUTPUT_SCHEMA_VERSIONS
-        return {
-            "tools": [
-                _describe(tool, hosted_files=engine.hosted_files, with_output=with_output)
-                for tool in engine.tools()
-            ]
-        }
+        return {"tools": _describe_all(engine, engine.tools(), protocol_version)}
     if method == "tools/call":
         return _call(engine, params, notify, cancel_event)
     raise _ProtocolError(METHOD_NOT_FOUND, f"Unknown method {method}.")
+
+
+def _initialize(params: dict[str, Any], *, list_changed: bool) -> dict[str, Any]:
+    requested = str(params.get("protocolVersion", PROTOCOL_VERSION))
+    version = requested if requested in SUPPORTED_VERSIONS else PROTOCOL_VERSION
+    return {
+        "protocolVersion": version,
+        "capabilities": {"tools": {"listChanged": list_changed}, "logging": {}},
+        "serverInfo": {"name": "garden", "version": __version__},
+        "instructions": "Tools come from the Garden portal, limited to what the person may do.",
+    }
+
+
+def _describe_all(engine: Engine, tools: list[Tool], protocol_version: str) -> list[dict[str, Any]]:
+    with_output = protocol_version in OUTPUT_SCHEMA_VERSIONS
+    return [
+        _describe(tool, hosted_files=engine.hosted_files, with_output=with_output) for tool in tools
+    ]
 
 
 def _describe(tool: Tool, *, hosted_files: bool, with_output: bool) -> dict[str, Any]:
@@ -250,6 +288,12 @@ def _call(
             if capture_content:
                 _set_result_attributes(span, {"error": error_body})
             return _tool_error(error_body)
+        invalid = _invalid_arguments(tool, arguments, hosted_files=engine.hosted_files)
+        if invalid is not None:
+            span.set_status(Status(StatusCode.ERROR))
+            if capture_content:
+                _set_result_attributes(span, {"error": invalid})
+            return _tool_error(invalid)
         try:
             value = engine.call(tool, arguments, notify=notify, cancel_event=cancel_event)
         except GardenError as error:
@@ -268,6 +312,33 @@ def _call(
         if note is not None:
             result["content"].append({"type": "text", "text": note})
         return result
+
+
+def _invalid_arguments(
+    tool: Tool, arguments: dict[str, Any], *, hosted_files: bool
+) -> dict[str, Any] | None:
+    """The error for arguments that do not fit the tool's current input schema, if they do not."""
+    schema = tool.input_schema(hosted_files=hosted_files)
+    checked = schema
+    if hosted_files:
+        # The engine checks a hosted file's content itself, with messages of its own.
+        files = {field.param.name for field in tool.form_fields if field.binary}
+        properties: dict[str, Any] = {
+            name: rule
+            for name, rule in as_object(schema["properties"]).items()
+            if name not in files
+        }
+        checked = {**schema, "properties": properties}
+    errors = list(argument_errors(arguments, checked))
+    if not errors:
+        return None
+    return {
+        "title": "Invalid tool arguments",
+        "detail": "The call was not sent to the portal.",
+        "errors": errors,
+        "inputSchema": schema,
+        "fix": "Correct the listed fields to fit inputSchema, the tool's current one, then retry.",
+    }
 
 
 _MAX_TRACE_JSON_BYTES = 32_768
@@ -295,5 +366,6 @@ def _tool_error(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def _send(stdout: TextIO, message: dict[str, Any]) -> None:
-    stdout.write(json.dumps(message, ensure_ascii=False) + "\n")
+    # ASCII only, so no stream encoding can fail on a character.
+    stdout.write(json.dumps(message) + "\n")
     stdout.flush()

@@ -80,6 +80,8 @@ class Response:
     status: int
     headers: dict[str, str]
     body: Any
+    # The bytes of a reply that is a file and not JSON, which `body` cannot hold unchanged.
+    file: bytes | None = None
 
 
 @dataclass(frozen=True)
@@ -104,13 +106,17 @@ class UrllibTransport:
     def send(self, request: urllib.request.Request, timeout: float) -> Response:
         try:
             with urllib.request.urlopen(request, timeout=timeout) as reply:
-                return Response(reply.status, _lower_headers(reply.headers), _decode(reply.read()))
+                headers, raw = _lower_headers(reply.headers), reply.read()
+                file = raw if _is_file(headers) else None
+                return Response(reply.status, headers, _decode(raw), file)
         except urllib.error.HTTPError as error:
             try:
                 problem = _decode(error.read())
             except (OSError, http.client.HTTPException):
                 problem = None
-            raise _problem_error(error.code, problem) from None
+            failure = _problem_error(error.code, problem)
+            failure.response_headers = _lower_headers(error.headers)
+            raise failure from None
         except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
             reason = (
                 getattr(error, "reason", None) or str(error) or type(error).__name__ or "timed out"
@@ -238,6 +244,14 @@ def _query_value(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     return str(value)
+
+
+def _is_file(headers: dict[str, str]) -> bool:
+    """An attachment, or a reply whose content type is not JSON. A reply with neither is not."""
+    if headers.get("content-disposition", "").strip().lower().startswith("attachment"):
+        return True
+    media = headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    return bool(media) and media != "application/json" and not media.endswith("+json")
 
 
 def _decode(raw: bytes) -> Any:

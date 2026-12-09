@@ -136,6 +136,15 @@ def tool_arguments(parser: argparse.ArgumentParser, tool: Tool) -> None:
         parser.add_argument(
             "--body", help="The whole body as JSON, a file path with @, or - for stdin."
         )
+    taken = {param.name for param in tool.params}
+    taken |= set(as_object(as_object(tool.body_schema).get("properties")))
+    if tool.read_only and "out" not in taken:
+        parser.add_argument(
+            "--out",
+            dest="download_to",
+            help="Where to save a downloaded file: a file or a folder. "
+            "Default: the working folder. An existing file is kept.",
+        )
 
 
 class _Tree:

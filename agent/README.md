@@ -48,6 +48,24 @@ Inside `agent/`, `uv run pytest tests` runs the tests on their own.
 - `garden dsh-config`: writes dsh's model patch from the portal's default model, then stops.
 - `garden dsh-launcher --to <path> --garden <path>`: writes the `dsh` launcher. The installers run it once.
 
+## When the contract changes
+
+- Every reply from the portal, failed ones too, names the contract version, and a new one refreshes the tools.
+  A failed request is never sent again.
+- Before a tool call goes to the portal, `garden mcp` and the hosted endpoint check it against the tool's current input schema.
+  A call that does not fit gets a tool error with the invalid fields and that schema.
+- `garden mcp` declares `listChanged` and sends `notifications/tools/list_changed` when the tool list differs from the one it gave out.
+  The hosted endpoint keeps no session, so it declares no such thing.
+  Whether a client reads the list again is up to the client.
+
+## Downloads and text encoding
+
+- A reply that is a file, such as from `files.file.read`, is saved on this computer, and the result is its path, content type, size and SHA-256.
+  It goes into the working folder, or where `--out <path>` says for a command, and an existing file is never overwritten.
+  The portal's file name is cut to one plain name.
+- The hosted endpoint never writes a file. It returns the reply as text, which changes bytes that are not UTF-8.
+- `garden mcp` reads and writes UTF-8 whatever the system's encoding is, and writes its messages as ASCII.
+
 ## Sign-in and where secrets go
 
 - `garden login` opens the browser, or prints the link with `--no-open`.
