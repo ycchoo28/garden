@@ -45,6 +45,7 @@ from app.core.audit.models import AuditEvent
 from app.core.users.models import CliLogin, Person, RoleGrant
 from app.core.users.service import token_hash
 from app.shared.db import session_factory
+from tests.critical_calls import critical_calls, grant_every_role
 from tests.fakes import FakeIdentity, MovableClock
 from tests.result_shapes import validator
 from tests.support import bearer, cli_sign_in, sign_in
@@ -647,6 +648,38 @@ async def _until_pending(count: int) -> None:
             return
         await asyncio.sleep(0.01)
     raise AssertionError(f"Fewer than {count} confirmations ever waited.")
+
+
+@pytest.mark.asyncio
+async def test_invalid_critical_calls_fail_at_once_and_ask_for_no_approval(
+    app: FastAPI,
+    client: AsyncClient,
+    identity: FakeIdentity,
+    hosted_mcp_server: str,
+) -> None:
+    await grant_every_role(app, MARCUS)
+    token = await cli_sign_in(client, identity, MARCUS, device="invalid-calls")
+    async with AsyncClient(
+        base_url=hosted_mcp_server,
+        timeout=30,
+        headers={"Accept": "application/json, text/event-stream"},
+    ) as mcp:
+        for operation, (_, bad) in critical_calls(app).items():
+            for call in bad:
+                if call.arguments is None:
+                    continue
+                response = await mcp.post(
+                    ENDPOINT,
+                    headers=bearer(token),
+                    json=_call(1, operation.replace(".", "_"), call.arguments),
+                )
+                case = f"{operation}, {call.label}: {response.text}"
+                # A call that waits for approval would answer as an event stream, not as JSON.
+                result = response.json()["result"]
+                assert result["isError"] is True, case
+                assert "422" in result["content"][0]["text"], case
+        async with session_factory(get_settings().database_url)() as session:
+            assert list(await session.scalars(select(Confirmation.id))) == []
 
 
 @pytest.mark.asyncio

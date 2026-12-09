@@ -10,7 +10,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 from pydantic import AwareDatetime
 
-from app.core.agent import confirm_agent_action
+from app.core.agent import ConfirmAction, confirm_agent_action
 from app.core.users import CurrentPerson, require
 from app.modules.claims.drafting.schemas import AddLineIn, CreateClaimIn, VoidLineIn
 from app.modules.claims.drafting.service import ClaimsService, get_claims_service
@@ -182,7 +182,6 @@ async def submit_claim(
 @router.post(
     "/{claim_id}/withdraw",
     response_model=ClaimDetailOut,
-    dependencies=[confirm_agent_action(WITHDRAW_OPERATION)],
     **op(
         WITHDRAW_OPERATION,
         "Withdraw a submitted claim before anyone has decided it. The person confirms this first.",
@@ -193,8 +192,10 @@ async def withdraw_claim(
     claim_id: uuid.UUID,
     body: VersionIn,
     person: Annotated[CurrentPerson, require("claims.withdraw")],
+    confirm: Annotated[ConfirmAction, confirm_agent_action(WITHDRAW_OPERATION)],
     service: Annotated[ClaimsService, Depends(get_claims_service)],
 ) -> ClaimDetailOut:
+    await confirm()
     return ClaimDetailOut.of(
         await service.withdraw(person, claim_id, expected_version=body.expected_version)
     )

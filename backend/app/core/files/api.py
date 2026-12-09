@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Response, UploadFile
 
 from app.config import Settings, get_settings
-from app.core.agent import confirm_agent_action
+from app.core.agent import ConfirmAction, confirm_agent_action
 from app.core.files.schemas import UploadedFileOut
 from app.core.files.service import FileService, get_file_service
 from app.core.users import CurrentPerson, require
@@ -59,7 +59,6 @@ async def read_file(
 @router.delete(
     "/api/files/{sha256}",
     status_code=204,
-    dependencies=[confirm_agent_action("files.file.delete")],
     **op(
         "files.file.delete",
         "Delete a file you first uploaded. The person must approve it in the browser first.",
@@ -69,7 +68,9 @@ async def read_file(
 async def delete_file(
     sha256: str,
     person: Annotated[CurrentPerson, require("files.delete")],
+    confirm: Annotated[ConfirmAction, confirm_agent_action("files.file.delete")],
     service: Annotated[FileService, Depends(get_file_service)],
 ) -> Response:
+    await confirm()
     await service.delete(sha256=sha256, actor_id=person.id)
     return Response(status_code=204)
