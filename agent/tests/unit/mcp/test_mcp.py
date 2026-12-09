@@ -90,6 +90,18 @@ def test_tools_call_returns_structured_results_and_structured_errors(
     store_token(env, portal.url, GOOD_TOKEN)
     receipt = tmp_path / "receipt.pdf"
     receipt.write_bytes(b"%PDF-1.4 receipt")
+    refused = {"field": "title", "message": "Taken."}
+    portal.extra_paths = {
+        "/api/notes": {
+            "post": {
+                "operationId": "notes.note.create",
+                "x-agent": {"confirm": False, "tool": True, "save": True},
+                "x-permission": "files.view",
+            }
+        }
+    }
+    portal.extra_statuses["/api/notes"] = 422
+    portal.extra_replies["/api/notes"] = {"title": "Validation failed", "errors": [refused]}
     replies = _serve(
         env,
         [
@@ -124,6 +136,12 @@ def test_tools_call_returns_structured_results_and_structured_errors(
                 "method": "tools/call",
                 "params": {"name": "agent_model_chat_completion", "arguments": {}},
             },
+            {
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/call",
+                "params": {"name": "notes_note_create", "arguments": {}},
+            },
         ],
     )
     uploaded = _by_id(replies, 1)["result"]
@@ -133,12 +151,17 @@ def test_tools_call_returns_structured_results_and_structured_errors(
     invalid = _by_id(replies, 2)["result"]
     assert invalid["isError"] is True
     error = json.loads(invalid["content"][0]["text"])["error"]
-    assert error["status"] == 422
-    assert {"field": "translation_group", "message": "Too long."} in error["errors"]
+    assert error["errors"] == [{"field": "translation_group", "message": "The maxLength is 200."}]
 
     missing = _by_id(replies, 3)["result"]
     assert missing["isError"] is True
-    assert json.loads(missing["content"][0]["text"])["error"]["title"] == "Missing argument"
+    assert json.loads(missing["content"][0]["text"])["error"]["errors"] == [
+        {"field": "sha256", "message": "Field required."}
+    ]
+
+    from_portal = json.loads(_by_id(replies, 5)["result"]["content"][0]["text"])["error"]
+    assert from_portal["status"] == 422
+    assert from_portal["errors"] == [refused]
 
     unknown = _by_id(replies, 4)["result"]
     assert unknown["isError"] is True

@@ -15,6 +15,10 @@ class GardenError(Exception):
     status: int | None = None
     fix: str | None = None
     errors: list[dict[str, str]] = field(default_factory=lambda: list[dict[str, str]]())
+    # The headers of the portal's reply, when the failure is one. Not part of the error's shape.
+    response_headers: dict[str, str] = field(
+        default_factory=lambda: dict[str, str](), init=False, repr=False
+    )
 
     def __post_init__(self) -> None:
         super().__init__(self.detail or self.title)

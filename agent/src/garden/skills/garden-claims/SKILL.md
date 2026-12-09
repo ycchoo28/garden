@@ -30,6 +30,7 @@ Each command below is the operation id as words, and the MCP tool name is the sa
 2. Get the receipt's SHA-256.
    If the receipt is a file on this computer, upload it: `garden files file upload --path <receipt> --json` (`files.file.upload`), and use the `sha256` it returns.
    To check a receipt that is already stored, pass its SHA-256 to `files.file.read` (`garden files file read --sha256 <hash>`).
+   The file is saved on this computer and the result gives its `path`, so open it from there.
    A receipt that is not stored cannot be attached.
 3. Add each line: `garden claims line add --claim-id <id> --expected-version <version> --category <category> --spent-on <YYYY-MM-DD> --amount <amount> --description "<text>" --receipt-sha256 <hash> --json` (`claims.line.add`).
 4. Read the claim again after each change, because every change moves its `version` on.

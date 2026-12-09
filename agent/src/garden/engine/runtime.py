@@ -1,9 +1,9 @@
 """One engine for both ways in: the people's commands and the MCP server.
 
-The engine keeps the portal's contract on disk, refreshes it when a response says the contract
-version changed, filters the tools by the person's permissions on every listing (so a newly granted
-module shows up on the next command), and runs a tool call through the portal, which checks every
-call again.
+The engine keeps the portal's contract on disk, refreshes it when a response, good or failed, says
+the contract version changed, filters the tools by the person's permissions on every listing (so a
+newly granted module shows up on the next command), and runs a tool call through the portal, which
+checks every call again.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import os
 import threading
 import time
 from collections.abc import Callable
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import AbstractContextManager, nullcontext, suppress
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -26,6 +26,7 @@ from urllib.parse import quote
 from garden.auth import load_session
 from garden.engine.client import CONTRACT_HEADER, PortalClient, Response, UploadFile
 from garden.engine.contract import FormField, Tool, build_tools
+from garden.engine.downloads import save_download
 from garden.shared import (
     ConfirmationRequired,
     GardenError,
@@ -83,6 +84,7 @@ class Engine:
         self._contract_cache_lock = contract_cache_lock
         self._snapshot_permissions = snapshot_permissions
         self._permissions: frozenset[str] | None = None
+        self._last_permissions: frozenset[str] | None = None
         self._openapi: dict[str, Any] | None = None
         self._version: str | None = None
         self._sleep = sleep
@@ -97,6 +99,12 @@ class Engine:
         # Permissions first: the call may refresh the contract when the portal's version has moved.
         permissions = self.permissions()
         return build_tools(self._contract(), permissions)
+
+    def cached_tools(self) -> list[Tool] | None:
+        """The tools as last seen, without a request. None before the first listing."""
+        if self._openapi is None or self._last_permissions is None:
+            return None
+        return build_tools(self._openapi, self._last_permissions)
 
     def tool(self, name: str) -> Tool | None:
         for item in self.tools():
@@ -119,6 +127,7 @@ class Engine:
             return self._permissions
         body = as_object(self._send("GET", ME_PATH).body)
         permissions = frozenset(as_text(item) for item in as_list(body.get("permissions")))
+        self._last_permissions = permissions
         if self._snapshot_permissions:
             self._permissions = permissions
         return permissions
@@ -136,7 +145,10 @@ class Engine:
         *,
         notify: Notify | None = None,
         cancel_event: threading.Event | None = None,
+        out: str | None = None,
     ) -> Any:
+        """Run one tool. A reply that is a file is saved on this computer, at `out` or in the
+        working folder, and described in its place. A hosted engine never writes to disk."""
         target = self.find_tool(tool) if isinstance(tool, str) else tool
         path = target.path
         for param in target.path_params:
@@ -164,7 +176,10 @@ class Engine:
         method = target.method.upper()
 
         def send(headers: dict[str, str] | None = None) -> Any:
-            return self._send(method, path, query=query, body=body, form=form, headers=headers).body
+            reply = self._send(method, path, query=query, body=body, form=form, headers=headers)
+            if reply.file is None or self._hosted_files:
+                return reply.body
+            return save_download(reply.file, reply.headers, out=out)
 
         try:
             return send()
@@ -279,13 +294,23 @@ class Engine:
     ) -> Response:
         if self._client.token is None:
             raise NotSignedIn()
-        reply = self._client.request(
-            method, path, query=query, body=body, form=form, headers=headers
-        )
-        seen = reply.headers.get(CONTRACT_HEADER)
+        try:
+            reply = self._client.request(
+                method, path, query=query, body=body, form=form, headers=headers
+            )
+        except GardenError as error:
+            # The failed request is never sent again, and its failure is what the caller hears,
+            # even when the new contract cannot be read.
+            with suppress(GardenError, OSError):
+                self._follow_contract(error.response_headers)
+            raise
+        self._follow_contract(reply.headers)
+        return reply
+
+    def _follow_contract(self, headers: dict[str, str]) -> None:
+        seen = headers.get(CONTRACT_HEADER)
         if seen is not None and seen != self._version:
             self._refresh(seen)
-        return reply
 
     def _read_cache(self) -> tuple[dict[str, Any], str] | None:
         if self._cache_file is None or not self._cache_file.exists():

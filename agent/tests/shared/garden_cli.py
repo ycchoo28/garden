@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import urllib.request
+from pathlib import Path
 from typing import Any
 
 from garden.auth import store_token as auth_store_token
@@ -14,7 +15,7 @@ from tests.shared.paths import AGENT_ROOT as ROOT
 
 
 def run_garden(
-    env: dict[str, str], *args: str, stdin: str = "", timeout: float = 60
+    env: dict[str, str], *args: str, stdin: str = "", timeout: float = 60, cwd: Path = ROOT
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-m", "garden", *args],
@@ -22,7 +23,7 @@ def run_garden(
         capture_output=True,
         text=True,
         env=env,
-        cwd=ROOT,
+        cwd=cwd,
         timeout=timeout,
         check=False,
     )

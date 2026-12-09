@@ -304,7 +304,9 @@ def _run_tool(engine: Engine, tool: Tool, args: argparse.Namespace) -> None:
         arguments[param.name] = getattr(args, param.name, None)
     if tool.body_schema is not None:
         arguments["body"] = _body_from(args, tool)
-    result = engine.call(tool, arguments, notify=_tell_the_person)
+    result = engine.call(
+        tool, arguments, notify=_tell_the_person, out=getattr(args, "download_to", None)
+    )
     note = partial_note(tool.paging, result, as_flag=not args.json)
     # A person reads the note as the table's footer.
     render(result, as_json=args.json, footer=None if args.json else note)

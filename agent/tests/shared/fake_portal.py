@@ -78,6 +78,15 @@ class FakePortal:
     )
     # What an extra route answers, by path, in place of what it received.
     extra_replies: dict[str, Any] = field(default_factory=lambda: dict[str, Any]())
+    # The status an extra route answers with, by path, when it is not 200.
+    extra_statuses: dict[str, int] = field(default_factory=lambda: dict[str, int]())
+    # The extra routes that were called, as "METHOD /path".
+    extra_calls: list[str] = field(default_factory=lambda: list[str]())
+    # The stored files, by SHA-256: the headers and bytes of each download. Any other SHA-256 is
+    # answered with a small JSON object.
+    files: dict[str, tuple[dict[str, str], bytes]] = field(
+        default_factory=lambda: dict[str, tuple[dict[str, str], bytes]]()
+    )
     logouts: list[str] = field(default_factory=lambda: list[str]())
     # Counts for tests: how often the contract is fetched, and how often the person's permissions
     # are read.
@@ -339,9 +348,21 @@ class _Handler(BaseHTTPRequestHandler):
             if "files.view" not in self.fake.permissions:
                 self._problem(403, "Forbidden")
                 return
+            if sha in self.fake.files:
+                self._file(*self.fake.files[sha])
+                return
             self._send(200, {"sha256": sha})
             return
         self._problem(404, "Not Found")
+
+    def _file(self, headers: dict[str, str], data: bytes) -> None:
+        self.send_response(200)
+        self.send_header("X-Garden-Contract-Version", self.fake.version)
+        for name, value in headers.items():
+            self.send_header(name, value)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
@@ -373,7 +394,9 @@ class _Handler(BaseHTTPRequestHandler):
                 continue
             body = self._body() if method == "POST" else {}
             echo = {"method": method, "path": path, "body": body}
-            self._send(200, self.fake.extra_replies.get(path, echo))
+            self.fake.extra_calls.append(f"{method} {path}")
+            status = self.fake.extra_statuses.get(path, 200)
+            self._send(status, self.fake.extra_replies.get(path, echo), problem=status >= 400)
             return True
         return False
 
