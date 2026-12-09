@@ -32,6 +32,7 @@ from app.modules.claims.rules import (
 )
 from app.modules.claims.views import (
     ClaimDetail,
+    ClaimFilters,
     ClaimSummary,
     ClaimView,
     LineView,
@@ -66,10 +67,19 @@ class ClaimsService:
 
     # Reads
 
-    async def list_visible(self, caller: CurrentPerson) -> list[ClaimSummary]:
-        departments = None if caller.scope.all_departments else caller.scope.department_ids
-        claims = await self._repo.visible_claims(caller.id, departments)
+    async def list_visible(
+        self, caller: CurrentPerson, filters: ClaimFilters, *, limit: int, offset: int
+    ) -> list[ClaimSummary]:
+        """One slice of the claims the caller may see, newest first."""
+        claims = await self._repo.visible_claims(
+            caller.id, _visible_departments(caller), filters, limit=limit, offset=offset
+        )
         return await self._summaries(claims)
+
+    async def count_visible(self, caller: CurrentPerson, filters: ClaimFilters) -> int:
+        return await self._repo.count_visible_claims(
+            caller.id, _visible_departments(caller), filters
+        )
 
     async def summaries_by_ids(self, claim_ids: Sequence[uuid.UUID]) -> list[ClaimSummary]:
         """Summaries of these claims, newest first. The review queue uses this."""
@@ -351,6 +361,10 @@ class ClaimsService:
             can_withdraw=is_claimant and latest is not None and latest.state is RunState.PENDING,
             can_decide=pending_here,
         )
+
+
+def _visible_departments(caller: CurrentPerson) -> frozenset[uuid.UUID] | None:
+    return None if caller.scope.all_departments else caller.scope.department_ids
 
 
 def get_claims_service(

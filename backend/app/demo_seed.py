@@ -260,6 +260,16 @@ class _Api:
         response = await self._client.get(path, params=params)
         return _expect(response, 200, f"GET {path}").json()
 
+    async def get_all(self, path: str) -> list[Any]:
+        """Every item of an offset-paged list, one page after another."""
+        items: list[Any] = []
+        offset: int | None = 0
+        while offset is not None:
+            page = await self.get(path, limit=100, offset=offset)
+            items += page["items"]
+            offset = page["next"]
+        return items
+
     async def post(
         self, path: str, *, json: Any = None, files: Any = None, expected: int = 200
     ) -> Any:
@@ -393,7 +403,7 @@ async def _close_months(api: _Api, months: Sequence[str]) -> None:
 async def _claims(api: _Api, claim_month: str) -> tuple[dict[str, str], frozenset[str]]:
     """Make each demo claim once, then check that it reached the state the spec describes."""
     await api.sign_in(LENA)
-    existing = {str(row["title"]): str(row["id"]) for row in await api.get("/api/claims")}
+    existing = {str(row["title"]): str(row["id"]) for row in await api.get_all("/api/claims")}
     claim_ids: dict[str, str] = {}
     for spec in CLAIMS:
         claim_id = existing.get(spec.title)

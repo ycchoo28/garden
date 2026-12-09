@@ -38,11 +38,13 @@ def test_claim_artifact_collection_fetches_created_draft_claims(
 ) -> None:
     def fake_api_json(_base_url: str, path: str, _token: str, *, side_call: str = "") -> object:
         assert side_call == "artifacts"
-        if path == "/api/claims":
-            return [
-                {"id": "claim-existing", "title": "Old", "status": "draft", "version": 1},
-                {"id": "claim-new", "title": "Dinner", "status": "draft", "version": 2},
-            ]
+        # The new claim is on the second page, so the collector must follow `next`.
+        if path == "/api/claims?limit=100&offset=0":
+            old = {"id": "claim-existing", "title": "Old", "status": "draft", "version": 1}
+            return {"items": [old], "next": 100}
+        if path == "/api/claims?limit=100&offset=100":
+            new = {"id": "claim-new", "title": "Dinner", "status": "draft", "version": 2}
+            return {"items": [new], "next": None}
         if path == "/api/claims/claim-new":
             return {
                 "claim": {"id": "claim-new", "title": "Dinner", "status": "draft", "version": 2},

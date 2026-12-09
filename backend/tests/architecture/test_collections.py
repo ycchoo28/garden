@@ -27,7 +27,6 @@ LEGACY: dict[str, tuple[str, ...]] = {
     "budgets.variance.read": ("$",),
     "claims.claim.create": _CLAIM,
     "claims.claim.decide": _CLAIM,
-    "claims.claim.list": ("$",),
     "claims.claim.read": _CLAIM,
     "claims.claim.submit": _CLAIM,
     "claims.claim.withdraw": _CLAIM,
@@ -53,7 +52,7 @@ LEGACY: dict[str, tuple[str, ...]] = {
     "users.directory.list": ("$",),
     "users.self.read": ("$.roles", "$.permissions"),
 }
-LEGACY_COUNT = 80
+LEGACY_COUNT = 79
 
 # Bodies the contract cannot describe, so no rule can see a list inside them.
 _REDIRECT = "Answers with a redirect to the sign-in page, not a JSON body."

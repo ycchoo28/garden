@@ -17,6 +17,8 @@ Each command below is the operation id as words, and the MCP tool name is the sa
 - Your permissions: `garden users me --json` (`users.self.read`).
 - Claims you may see: `garden claims claim list --json` (`claims.claim.list`).
   Finance and admin see every claim, and everyone else sees their own, plus their department's if they manage it.
+  It answers one page, newest first: follow `next` with `--offset` until it is null before you say a claim is not there.
+  Narrow it with `--search` (title or claimant name), `--created-from` and `--created-to`.
 - One claim, with its lines, receipts, `version` and decision history: `garden claims claim read --claim-id <id> --json` (`claims.claim.read`).
 - Allowed categories: `garden budgets category list --json` (`budgets.category.list`).
   They are `equipment`, `marketing`, `meals`, `office`, `other`, `services`, `software` and `travel`.

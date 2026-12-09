@@ -36,8 +36,9 @@ def test_two_receipt_grader_accepts_lines_in_either_order(monkeypatch: pytest.Mo
     detail = _claim_state([_line(second, "b" * 64), _line(first, "a" * 64)])
 
     def api_json(_base_url: str, path: str, _token: str) -> object:
-        if path == "/api/claims":
-            return [{"id": "claim-1", "title": task_20.TWO_RECEIPTS.claim_title}]
+        if path == "/api/claims?limit=100&offset=0":
+            claim = {"id": "claim-1", "title": task_20.TWO_RECEIPTS.claim_title}
+            return {"items": [claim], "next": None}
         if path == "/api/claims/claim-1":
             return detail
         raise AssertionError(f"Unexpected API path: {path}")
@@ -56,8 +57,9 @@ def test_two_receipt_grader_fails_when_a_receipt_line_is_missing(
     detail = _claim_state([_line(first, "a" * 64)])
 
     def api_json(_base_url: str, path: str, _token: str) -> object:
-        if path == "/api/claims":
-            return [{"id": "claim-1", "title": task_20.TWO_RECEIPTS.claim_title}]
+        if path == "/api/claims?limit=100&offset=0":
+            claim = {"id": "claim-1", "title": task_20.TWO_RECEIPTS.claim_title}
+            return {"items": [claim], "next": None}
         if path == "/api/claims/claim-1":
             return detail
         raise AssertionError(f"Unexpected API path: {path}")

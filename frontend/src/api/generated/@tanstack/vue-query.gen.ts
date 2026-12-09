@@ -536,7 +536,7 @@ export const claimsClaimListQueryKey = (options?: Options<ClaimsClaimListData>) 
 /**
  * List Claims
  *
- * List the claims the caller may see: their own, and their department's if they manage it. Finance and admin see every claim.
+ * List the claims the caller may see, newest first: their own, and their department's if they manage it. Finance and admin see every claim.
  */
 export const claimsClaimListOptions = (options?: Options<ClaimsClaimListData>) => queryOptions<ClaimsClaimListResponse, ClaimsClaimListError, ClaimsClaimListResponse, ReturnType<typeof claimsClaimListQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
@@ -550,6 +550,38 @@ export const claimsClaimListOptions = (options?: Options<ClaimsClaimListData>) =
     },
     queryKey: claimsClaimListQueryKey(options)
 });
+
+export const claimsClaimListInfiniteQueryKey = (options?: Options<ClaimsClaimListData>): QueryKey<Options<ClaimsClaimListData>> => createQueryKey('claimsClaimList', options, true);
+
+/**
+ * List Claims
+ *
+ * List the claims the caller may see, newest first: their own, and their department's if they manage it. Finance and admin see every claim.
+ */
+export const claimsClaimListInfiniteOptions = (options?: Options<ClaimsClaimListData>) => {
+    const opts = infiniteQueryOptions<ClaimsClaimListResponse, ClaimsClaimListError, InfiniteData<ClaimsClaimListResponse>, QueryKey<Options<ClaimsClaimListData>>, number | Pick<QueryKey<Options<ClaimsClaimListData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
+    // @ts-ignore
+    {
+        queryFn: async ({ pageParam, queryKey, signal }) => {
+            // @ts-ignore
+            const page: Pick<QueryKey<Options<ClaimsClaimListData>>[0], 'body' | 'headers' | 'path' | 'query'> = typeof pageParam === 'object' ? pageParam : {
+                query: {
+                    offset: pageParam
+                }
+            };
+            const params = createInfiniteParams(queryKey, page);
+            const { data } = await claimsClaimList({
+                ...options,
+                ...params,
+                signal,
+                throwOnError: true
+            });
+            return data;
+        },
+        queryKey: claimsClaimListInfiniteQueryKey(options)
+    });
+    return opts as Omit<typeof opts, 'initialData'>;
+};
 
 /**
  * Create Claim

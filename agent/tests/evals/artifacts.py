@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from tests.evals.grading import api_json
+from tests.evals.grading import api_json, list_items
 
 _IGNORED_DIRS = frozenset({".git", "node_modules", "__pycache__", ".venv"})
 _IGNORED_FILES = frozenset({"secrets.json", ".env", "cliproxy.env", "openobserve.env"})
@@ -98,16 +98,22 @@ def collect_workspace_artifacts(
     return artifacts
 
 
+def _visible_claims(api_url: str, token: str) -> list[object] | None:
+    return list_items(
+        lambda path: api_json(api_url, path, token, side_call="artifacts"), "/api/claims"
+    )
+
+
 def snapshot_claims(api_url: str, token: str) -> dict[str, object]:
     """Snapshot visible claim versions before a trial starts."""
     try:
-        raw = api_json(api_url, "/api/claims", token, side_call="artifacts")
+        raw = _visible_claims(api_url, token)
     except Exception:
         return {}
-    if not isinstance(raw, list):
+    if raw is None:
         return {}
     versions: dict[str, object] = {}
-    for item in cast(list[object], raw):
+    for item in raw:
         summary = _as_object(item)
         if summary is None:
             continue
@@ -122,13 +128,13 @@ def collect_claim_artifacts(
 ) -> list[dict[str, object]]:
     """Collect full claim details for claims created or modified during a trial."""
     try:
-        raw = api_json(api_url, "/api/claims", token, side_call="artifacts")
+        raw = _visible_claims(api_url, token)
     except Exception:
         return []
-    if not isinstance(raw, list):
+    if raw is None:
         return []
     artifacts: list[dict[str, object]] = []
-    for item in cast(list[object], raw):
+    for item in raw:
         summary = _as_object(item)
         if summary is None:
             continue

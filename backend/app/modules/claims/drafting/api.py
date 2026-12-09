@@ -7,35 +7,64 @@ Withdraw is an agent tool that waits for the person's confirmation.
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
+from pydantic import AwareDatetime
 
 from app.core.agent import confirm_agent_action
 from app.core.users import CurrentPerson, require
 from app.modules.claims.drafting.schemas import AddLineIn, CreateClaimIn, VoidLineIn
 from app.modules.claims.drafting.service import ClaimsService, get_claims_service
 from app.modules.claims.schemas import ClaimDetailOut, ClaimSummaryOut, VersionIn
+from app.modules.claims.views import ClaimFilters
 from app.shared.operations import op
+from app.shared.paging import Page, Paged
 
 router = APIRouter()
 
 WITHDRAW_OPERATION = "claims.claim.withdraw"
+CLAIMS = Paged(
+    table="claims.claim",
+    growth="time",
+    sort=("created_at desc", "id desc"),
+    index="ix_claim_created_at_id",
+)
 
 
 @router.get(
     "",
-    response_model=list[ClaimSummaryOut],
+    response_model=Page[ClaimSummaryOut],
     **op(
         "claims.claim.list",
-        "List the claims the caller may see: their own, and their department's if they manage it. "
-        "Finance and admin see every claim.",
+        "List the claims the caller may see, newest first: their own, and their department's if "
+        "they manage it. Finance and admin see every claim.",
         confirm=False,
+        collections={"$.items": CLAIMS},
     ),
 )
 async def list_claims(
     person: Annotated[CurrentPerson, require("claims.view")],
     service: Annotated[ClaimsService, Depends(get_claims_service)],
-) -> list[ClaimSummaryOut]:
-    return [ClaimSummaryOut.of(item) for item in await service.list_visible(person)]
+    limit: Annotated[int, CLAIMS.limit_param()] = CLAIMS.default_limit,
+    offset: Annotated[int, CLAIMS.offset_param()] = 0,
+    search: Annotated[
+        str | None,
+        Query(max_length=200, description="Only claims whose title or claimant name holds this."),
+    ] = None,
+    created_from: Annotated[
+        AwareDatetime | None, Query(description="Only claims created at or after this time.")
+    ] = None,
+    created_to: Annotated[
+        AwareDatetime | None, Query(description="Only claims created before this time.")
+    ] = None,
+) -> Page[ClaimSummaryOut]:
+    filters = ClaimFilters(search=search, created_from=created_from, created_to=created_to)
+    claims = await service.list_visible(person, filters, limit=limit + 1, offset=offset)
+    return CLAIMS.offset_page(
+        [ClaimSummaryOut.of(item) for item in claims],
+        limit=limit,
+        offset=offset,
+        total=await service.count_visible(person, filters),
+    )
 
 
 @router.post(

@@ -1705,6 +1705,61 @@
         "title": "Page[AuditEventOut]",
         "type": "object"
       },
+      "Page_ClaimSummaryOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ClaimSummaryOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
+          },
+          "offset": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offset"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "offset",
+          "next"
+        ],
+        "title": "Page[ClaimSummaryOut]",
+        "type": "object"
+      },
       "PersonOut": {
         "properties": {
           "department": {
@@ -3626,18 +3681,101 @@
     },
     "/api/claims": {
       "get": {
-        "description": "List the claims the caller may see: their own, and their department's if they manage it. Finance and admin see every claim.",
+        "description": "List the claims the caller may see, newest first: their own, and their department's if they manage it. Finance and admin see every claim.",
         "operationId": "claims.claim.list",
+        "parameters": [
+          {
+            "description": "How many items one page holds.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "description": "How many items one page holds.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "How many items to skip: the `next` value of the page before.",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "How many items to skip: the `next` value of the page before.",
+              "maximum": 10000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only claims whose title or claimant name holds this.",
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only claims whose title or claimant name holds this.",
+              "title": "Search"
+            }
+          },
+          {
+            "description": "Only claims created at or after this time.",
+            "in": "query",
+            "name": "created_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only claims created at or after this time.",
+              "title": "Created From"
+            }
+          },
+          {
+            "description": "Only claims created before this time.",
+            "in": "query",
+            "name": "created_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only claims created before this time.",
+              "title": "Created To"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ClaimSummaryOut"
-                  },
-                  "title": "Response Claims.Claim.List",
-                  "type": "array"
+                  "$ref": "#/components/schemas/Page_ClaimSummaryOut_"
                 }
               }
             },
@@ -3672,6 +3810,24 @@
           "confirm": false,
           "save": true,
           "tool": true
+        },
+        "x-collections": {
+          "$.items": {
+            "growth": "time",
+            "index": "ix_claim_created_at_id",
+            "kind": "paged",
+            "max_items": 100,
+            "mode": {
+              "kind": "offset",
+              "max_offset": 10000
+            },
+            "sort": [
+              "created_at desc",
+              "id desc"
+            ],
+            "table": "claims.claim",
+            "total": "exact"
+          }
         },
         "x-permission": "claims.view"
       },

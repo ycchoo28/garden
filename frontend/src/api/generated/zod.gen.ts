@@ -462,6 +462,19 @@ export const zPageAuditEventOut = z.object({
 });
 
 /**
+ * Page[ClaimSummaryOut]
+ */
+export const zPageClaimSummaryOut = z.object({
+    items: z.array(zClaimSummaryOut),
+    next: z.union([
+        z.int(),
+        z.string()
+    ]).nullable(),
+    offset: z.int().nullable(),
+    total: z.int().nullable()
+});
+
+/**
  * PersonOut
  */
 export const zPersonOut = z.object({
@@ -814,12 +827,18 @@ export const zBudgetsVarianceReadQuery = z.object({
  */
 export const zBudgetsVarianceReadResponse = z.array(zVarianceOut);
 
+export const zClaimsClaimListQuery = z.object({
+    limit: z.int().gte(1).lte(100).optional().default(25),
+    offset: z.int().gte(0).lte(10000).optional().default(0),
+    search: z.string().max(200).nullish(),
+    created_from: z.iso.datetime().nullish(),
+    created_to: z.iso.datetime().nullish()
+});
+
 /**
- * Response Claims.Claim.List
- *
  * Successful Response
  */
-export const zClaimsClaimListResponse = z.array(zClaimSummaryOut);
+export const zClaimsClaimListResponse = zPageClaimSummaryOut;
 
 export const zClaimsClaimCreateBody = zCreateClaimIn;
 

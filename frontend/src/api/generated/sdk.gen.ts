@@ -224,7 +224,7 @@ export const budgetsVarianceRead = <ThrowOnError extends boolean = false>(option
 /**
  * List Claims
  *
- * List the claims the caller may see: their own, and their department's if they manage it. Finance and admin see every claim.
+ * List the claims the caller may see, newest first: their own, and their department's if they manage it. Finance and admin see every claim.
  */
 export const claimsClaimList = <ThrowOnError extends boolean = false>(options?: Options<ClaimsClaimListData, ThrowOnError>): RequestResult<ClaimsClaimListResponses, ClaimsClaimListErrors, ThrowOnError> => (options?.client ?? client).get<ClaimsClaimListResponses, ClaimsClaimListErrors, ThrowOnError>({ url: '/api/claims', ...options });
 

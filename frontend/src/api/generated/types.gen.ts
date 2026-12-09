@@ -1060,6 +1060,28 @@ export type PageAuditEventOut = {
 };
 
 /**
+ * Page[ClaimSummaryOut]
+ */
+export type PageClaimSummaryOut = {
+    /**
+     * Items
+     */
+    items: Array<ClaimSummaryOut>;
+    /**
+     * Next
+     */
+    next: number | string | null;
+    /**
+     * Offset
+     */
+    offset: number | null;
+    /**
+     * Total
+     */
+    total: number | null;
+};
+
+/**
  * PersonOut
  */
 export type PersonOut = {
@@ -2158,7 +2180,38 @@ export type BudgetsVarianceReadResponse = BudgetsVarianceReadResponses[keyof Bud
 export type ClaimsClaimListData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Limit
+         *
+         * How many items one page holds.
+         */
+        limit?: number;
+        /**
+         * Offset
+         *
+         * How many items to skip: the `next` value of the page before.
+         */
+        offset?: number;
+        /**
+         * Search
+         *
+         * Only claims whose title or claimant name holds this.
+         */
+        search?: string | null;
+        /**
+         * Created From
+         *
+         * Only claims created at or after this time.
+         */
+        created_from?: string | null;
+        /**
+         * Created To
+         *
+         * Only claims created before this time.
+         */
+        created_to?: string | null;
+    };
     url: '/api/claims';
 };
 
@@ -2177,11 +2230,9 @@ export type ClaimsClaimListError = ClaimsClaimListErrors[keyof ClaimsClaimListEr
 
 export type ClaimsClaimListResponses = {
     /**
-     * Response Claims.Claim.List
-     *
      * Successful Response
      */
-    200: Array<ClaimSummaryOut>;
+    200: PageClaimSummaryOut;
 };
 
 export type ClaimsClaimListResponse = ClaimsClaimListResponses[keyof ClaimsClaimListResponses];

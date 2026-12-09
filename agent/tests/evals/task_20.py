@@ -13,7 +13,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import cast
 
-from tests.evals.grading import DraftClaimGrader, GraderResult, api_json
+from tests.evals.grading import DraftClaimGrader, GraderResult, api_json, list_items
 from tests.evals.knowledge_grading import AnswerJudgeGrader, JudgeDecision, ScriptedJudgeModel
 from tests.evals.tasks import ClaimDraftTask, ReferenceContext
 from tests.shared.stack import psql
@@ -59,9 +59,9 @@ def _portal_task(task: ClaimDraftTask) -> PortalTask | None:
 
 
 def _task_claim(base_url: str, token: str, task: PortalTask) -> tuple[JsonObject, list[object]]:
-    summaries = _as_list(api_json(base_url, "/api/claims", token))
+    summaries = list_items(lambda path: api_json(base_url, path, token), "/api/claims")
     if summaries is None:
-        raise RuntimeError("The claims list was not a JSON list.")
+        raise RuntimeError("The claims list was not a page of claims.")
     matches = [
         summary
         for summary_value in summaries
