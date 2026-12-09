@@ -18,6 +18,7 @@ Static architecture commands run through `just architecture-check`, included in 
 | Variance approval parity and role scope | Budget HTTP behavior tests in `test_budget_lines.py` |
 | Explicit Critical operation choice | Required `confirm` argument to `op` |
 | Every response list declared, and its cap, sort, index and page parameters true | `backend/tests/architecture/test_collections.py` in backend-check; rules refuse impossible values at startup |
+| Exports have a JSON read, uploads are stored or staged, updates carry a version, critical verbs are confirm=True and problems have a code (ADR 0032) | `backend/tests/architecture/test_agent_rules.py` in backend-check, each with a shrink-only legacy inventory |
 | A paged list returns every row exactly once | Module HTTP behavior tests using `backend/tests/paging.py` |
 | Reviewed Critical operations, public routes, permissions and no cross-schema foreign keys | Backend architecture tests |
 | Agent exhaustive layers and package interfaces | Agent Import Linter and agent architecture checks |

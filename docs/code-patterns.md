@@ -269,6 +269,19 @@ Check a feature against this list before review:
 - A chain of steps returns `next_steps` from the server ([ADR 0033](adr/0033-next-steps-come-from-the-server.md)), filtered by permission, with `label` and `reason` written from templates.
 - The agent's instructions and an eval task change in the same pull request as the workflow.
 
+Architecture tests enforce the rules a test can see, in `backend/tests/architecture/test_agent_rules.py` (in `just quick`):
+
+- Every file export (a GET that answers a file) has a JSON read declared in `EXPORT_READS`.
+- Every multipart upload is declared as a stored file, or as a staged import whose read and apply operations take the staged id and whose refusal code is raised.
+- Every update (PUT, PATCH or a verb such as `replace`) takes the version it read, as `version`, `expected_version` or `If-Match`.
+- Every operation with a verb that ends a stage, overwrites, changes many records or sends (`close`, `approve`, `erase`, `undo` and the like) is `confirm=True` or has a reason in `CONFIRM_EXEMPT`.
+- Every problem raised in the application passes a literal `extensions={"code": ...}`, and the problem schema declares `code`.
+
+Each check has a legacy inventory of today's gaps that only shrinks: fix the route, remove its entry and lower the count.
+The tests do not see the rest of the checklist, which review still holds: that an import value can also be set by a normal operation, that a stale write answers with the current value, that a second apply changes nothing, what a problem's `detail` says, idempotent creates, batch and `dry_run`, jobs, audit contents and eval tasks.
+They also cannot tell that an export's JSON read has the same content, or that the digest is checked on apply; they check that the declared operations exist, have the right shape, and that the code is raised somewhere.
+A route that only serves bytes through a JSON-typed schema (the file read) cannot be told from a data read, so it is not listed as an export.
+
 ## Adding a module
 
 Run `just new-module <name>`, with `--list` to start it with a paged list.
