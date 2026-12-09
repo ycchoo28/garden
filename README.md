@@ -365,7 +365,7 @@ The available options are:
 
 `--model` cannot be combined with `--reference`.
 Knowledge tasks that use a real LLM judge need `GARDEN_EVAL_JUDGE_URL`, `GARDEN_EVAL_JUDGE_KEY` and `GARDEN_EVAL_JUDGE_MODEL`.
-Read the [eval authoring guide](agent/tests/evals/README.md) to add tasks, graders and reference solutions.
+Read the [eval authoring guide](agent/evals/README.md) to add tasks, graders and reference solutions.
 The [agent eval design](docs/agent-evals.md) shows the runner flow, the OpenObserve grid and a trial trace thread.
 
 The `garden` command has these local commands: `login`, `logout`, `whoami`, `tools`, `mcp`, `skills install`, `dsh`, `dsh-config` and `dsh-launcher`.

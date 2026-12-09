@@ -14,7 +14,7 @@ The hard parts are the environment, the reset between trials and graders that re
 
 ## Decision
 
-Garden has its own eval runner, written in Python inside the agent package's tests, and run with `just agent-eval`.
+Garden has its own eval runner, written in Python inside the agent project and outside the shipped package, and run with `just agent-eval`.
 
 - **Purpose.** Evals are a development loop and a showcase, with model comparison as a side benefit.
   They are never a merge gate, because model results vary from run to run.
@@ -43,8 +43,9 @@ Garden has its own eval runner, written in Python inside the agent package's tes
   Each trial is a self-contained unit with its own database, API port, home folder and budget.
 - **Reference solutions.** Every task has a perfect script, and every boundary task has a wrong script, which drive the same tools without a model.
   CI runs them with the fake embedder to prove that the graders pass the right behaviour and fail the wrong one.
-- **Layout.** Test code lives under `agent/tests/`: shared test code in `agent/tests/shared/`, the end-to-end run in `agent/tests/e2e/` and the evals in `agent/tests/evals/`.
-  Nothing outside the tests imports test code, in the agent package and in the backend, and architecture tests enforce it.
+- **Layout.** Test code lives under `agent/tests/`: shared test code in `agent/tests/shared/`, the end-to-end run in `agent/tests/e2e/` and the tests of the evals in `agent/tests/evals/`.
+  The eval code lives in `agent/evals/` and is not packaged.
+  Product code, in the agent package and in the backend, never imports eval or test code, and architecture tests enforce it.
 
 Traces follow [ADR 0030](0030-agent-trace-contract.md), and results are stored and viewed as in [ADR 0031](0031-openobserve-for-evals-and-agent-telemetry.md).
 

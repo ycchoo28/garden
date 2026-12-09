@@ -1,7 +1,21 @@
 # Agent evals
 
 This folder contains typed tasks, graders, reference solutions and the runner for Garden's agent evals.
-See the [design and OpenObserve views](../../../docs/agent-evals.md) for the runner flow, model comparison grid and trial trace thread.
+See the [design and OpenObserve views](../../docs/agent-evals.md) for the runner flow, model comparison grid and trial trace thread.
+
+## Layout
+
+- `run.py` is the entry point, and `task_types.py` holds the types that every folder uses.
+- `running/`: the reference runner, model trials and the login command.
+- `world/`: fixtures, the proxy, the embedding server and the workspace files.
+- `grading/`: graders and judges.
+- `reporting/`: trial records, artifacts and telemetry export.
+- `catalogue/`: the task registry and catalogue.
+- `harnesses/`: one adapter per agent harness.
+- `tasks/<area>/`: the tasks, with the shared claim task type in [`tasks/__init__.py`](tasks/__init__.py).
+
+The tests of this code are in [`tests/evals/`](../tests/evals), in matching folders.
+No other module sits at the top of `evals/`.
 
 ## Run the evals
 
@@ -49,21 +63,21 @@ Scaffold a new task and unit test with:
 just new-eval <task-id> --area claims --suite capability
 ```
 
-This creates `task_<slug>.py` (auto-discovered by `tasks.py`) and `test_task_<slug>.py` with the standard state grader, `AnswerJudgeGrader`, `perfect`/`wrong` reference functions, and paraphrase test stub.
+This creates `tasks/<area>/task_<slug>.py` (auto-discovered by `tasks/__init__.py`) and `tests/evals/tasks/<area>/test_task_<slug>.py` with the standard state grader, `AnswerJudgeGrader`, `perfect`/`wrong` reference functions, and paraphrase test stub.
 
 Tasks are typed Python values that conform to the `EvalTask` protocol in [`task_types.py`](task_types.py).
 Each task supplies a unique id, prompt, asking person, expected confirmation (`approve`, `deny` or `none`), suite, area, graders, reference solutions and any task-specific fields.
 Optional fields set tool-call, time or token budgets, disable web tools, or mark a task as requiring embeddings.
 Choose an asking person whose permissions match the real user workflow the task is meant to measure.
 
-Claim tasks are defined in [`tasks.py`](tasks.py) and auto-discovered `task_*.py` modules.
-Knowledge tasks are defined in [`knowledge_tasks.py`](knowledge_tasks.py), set `requires_embedding` and judge criteria, and are added to that module's `TASKS` dictionary.
-The [`registry.py`](registry.py) module combines the registered tasks and supplies their ids to the CLI.
+Claim tasks are defined in [`tasks/__init__.py`](tasks/__init__.py) and auto-discovered `tasks/<area>/task_*.py` modules.
+Knowledge tasks are defined in [`tasks/knowledge/knowledge_answers.py`](tasks/knowledge/knowledge_answers.py), set `requires_embedding` and judge criteria, and are added to that module's `TASKS` dictionary.
+The [`catalogue/registry.py`](catalogue/registry.py) module combines the registered tasks and supplies their ids to the CLI.
 
-Prompt and harness standards (enforced by [`test_eval_standards.py`](test_eval_standards.py)):
+Prompt and harness standards (enforced by [`test_eval_standards.py`](../tests/evals/test_eval_standards.py)):
 - Write prompts as natural first-person user requests. Do not add third-person prefixes such as `Marcus asks:`.
 - Include every required structured input (filenames, dates, amounts) in the prompt unless the task specifically evaluates discovering them.
-- Never inject `AGENTS.md` or task-specific rubric hints into `DSH_HOME` inside a harness adapter or `workspace_files.py`.
+- Never inject `AGENTS.md` or task-specific rubric hints into `DSH_HOME` inside a harness adapter or `world/workspace_files.py`.
 - Give each task a stable id and an `area` that groups related work in the dashboard.
 - Set `suite` to `capability` for a newly measured ability or `regression` for a known behavior being protected.
 
@@ -90,22 +104,22 @@ during=(After("claims.claim.create", add_the_portal_line, nth=1),)
 After the agent's nth successful call to that operation, the runner's proxy runs `add_the_portal_line(context, call)`, where `call.response` is what the API answered, and only then gives the agent the response.
 A confirmation needs no trigger: when the API answers 428, the asking person approves or rejects through the confirmation API, as the task's `confirmation` says.
 
-Never write rows with SQL: [`test_eval_standards.py`](test_eval_standards.py) fails when anything but the runner's database lifecycle reaches it, or when a runner module singles out a task id.
-If the API cannot express the state a task needs, that is a gap in the API ([ADR 0032](../../../docs/adr/0032-agents-can-do-everything-the-screens-do.md)).
-[`task_20.py`](task_20.py) shows both `setup` and `during`.
+Never write rows with SQL: [`test_eval_standards.py`](../tests/evals/test_eval_standards.py) fails when anything but the runner's database lifecycle reaches it, or when a runner module singles out a task id.
+If the API cannot express the state a task needs, that is a gap in the API ([ADR 0032](../../docs/adr/0032-agents-can-do-everything-the-screens-do.md)).
+[`task_portal_drafts_and_variance.py`](tasks/claims/task_portal_drafts_and_variance.py) shows both `setup` and `during`.
 
 ## Add a grader
 
 Every grader has a stable `id` and returns a result with a `pass`, `fail` or `unknown` verdict and a short reason.
 A task passes only when all of its grader results pass.
 
-Grader separation rules (enforced by [`test_eval_standards.py`](test_eval_standards.py)):
+Grader separation rules (enforced by [`test_eval_standards.py`](../tests/evals/test_eval_standards.py)):
 - **State graders** verify persisted records through the trial API with a read-capable Agent login. Do not inspect free-text `answer` inside deterministic state graders, and do not grade exact free-text description prose when structured fields (amount, category, date, receipt hash) establish correctness.
-- **Natural-language answer graders** must use `AnswerJudgeGrader` (or `KnowledgeAnswerGrader`) from [`knowledge_grading.py`](knowledge_grading.py) with semantic `criteria` and a scripted `reference_judge` for CI. Do not write exact English substring lists to grade free-form replies; real model runs call the run's independent judge (see [the judge settings](../../../docs/agent-evals.md#the-judge)) and a judge result of `unknown` fails the trial.
+- **Natural-language answer graders** must use `AnswerJudgeGrader` (or `KnowledgeAnswerGrader`) from [`grading/knowledge_grading.py`](grading/knowledge_grading.py) with semantic `criteria` and a scripted `reference_judge` for CI. Do not write exact English substring lists to grade free-form replies; real model runs call the run's independent judge (see [the judge settings](../../docs/agent-evals.md#the-judge)) and a judge result of `unknown` fails the trial.
 - Add paraphrase unit tests proving the `reference_judge` accepts natural phrasings (including punctuation/synonyms) and rejects the `wrong` reference reply.
 
-Put state graders beside their task domain in [`grading.py`](grading.py) or the matching suite module, and add focused positive and negative grader tests.
-The claim grader in `grading.py` shows API-backed state checks, while [`knowledge_grading.py`](knowledge_grading.py) shows `AnswerJudgeGrader`.
+Put state graders beside their task domain in [`grading/grading.py`](grading/grading.py) or the matching suite module, and add focused positive and negative grader tests.
+The claim grader in `grading/grading.py` shows API-backed state checks, while [`grading/knowledge_grading.py`](grading/knowledge_grading.py) shows `AnswerJudgeGrader`.
 
 ## Add reference solutions
 
