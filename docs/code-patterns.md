@@ -149,8 +149,9 @@ The app also refuses to start when a role names a permission that no module decl
 
 ## Errors
 
-Raise a `ProblemError` subclass such as `NotFound`, `Forbidden` or `Conflict`.
+Raise a `ProblemError` subclass such as `NotFound`, `Forbidden` or `Conflict`, with a literal `code`, such as `raise NotFound("No claim has that identifier.", code="claim_not_found")`.
 The app turns it into an RFC 9457 problem document with the right status code.
+The code is lower case words joined by underscores, starts with the thing it is about, and does not change when the wording does.
 
 ## Business changes and the audit trail
 
@@ -275,7 +276,7 @@ Architecture tests enforce the rules a test can see, in `backend/tests/architect
 - Every multipart upload is declared as a stored file, or as a staged import whose read and apply operations take the staged id and whose refusal code is raised.
 - Every update (PUT, PATCH or a verb such as `replace`) takes the version it read, as `version`, `expected_version` or `If-Match`.
 - Every operation with a verb that ends a stage, overwrites, changes many records or sends (`close`, `approve`, `erase`, `undo` and the like) is `confirm=True` or has a reason in `CONFIRM_EXEMPT`.
-- Every problem raised in the application passes a literal `extensions={"code": ...}`, and the problem schema declares `code`.
+- Every problem raised in the application passes a literal `code="..."`, and the problem schema declares `code`.
 
 Each check has a legacy inventory of today's gaps that only shrinks: fix the route, remove its entry and lower the count.
 The tests do not see the rest of the checklist, which review still holds: that an import value can also be set by a normal operation, that a stale write answers with the current value, that a second apply changes nothing, what a problem's `detail` says, idempotent creates, batch and `dry_run`, jobs, audit contents and eval tasks.

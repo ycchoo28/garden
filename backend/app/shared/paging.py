@@ -279,6 +279,7 @@ class Paged:
                         "Start again without a cursor.",
                     )
                 ],
+                code="cursor_mismatch",
             ) from error
 
     def _fingerprint(self, operation: str, filters: Mapping[str, object]) -> str:

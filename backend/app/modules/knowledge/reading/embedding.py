@@ -48,18 +48,22 @@ class LlamaCppEmbedder:
                 _ = response.raise_for_status()
                 body = response.json()
         except (httpx.HTTPError, ValueError) as error:
-            raise EmbeddingUnavailable("The embedding service did not answer.") from error
+            raise EmbeddingUnavailable(
+                "The embedding service did not answer.", code="embedding_unavailable"
+            ) from error
         vectors: list[list[float]] = []
         for item in sorted(body["data"], key=lambda row: row["index"]):
             vector = [float(value) for value in item["embedding"]]
             if len(vector) != EMBEDDING_DIMENSIONS:
                 raise EmbeddingUnavailable(
-                    f"The embedding service returned {len(vector)} dimensions, not 1024."
+                    f"The embedding service returned {len(vector)} dimensions, not 1024.",
+                    code="embedding_unavailable",
                 )
             vectors.append(_normalise(vector))
         if len(vectors) != len(texts):
             raise EmbeddingUnavailable(
-                "The embedding service returned the wrong number of vectors."
+                "The embedding service returned the wrong number of vectors.",
+                code="embedding_unavailable",
             )
         return vectors
 

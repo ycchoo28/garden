@@ -63,32 +63,10 @@ LEGACY_CONFIRM: frozenset[str] = frozenset(
 )
 LEGACY_CONFIRM_COUNT = 7
 
-# Rule 13: the problem schema does not declare `code` yet, and these files raise problems without
-# one. The count is exact, so it must be lowered as problems gain a code.
-LEGACY_PROBLEM_SCHEMA_WITHOUT_CODE = True
-LEGACY_CODES: dict[str, int] = {
-    "core/agent/api.py": 1,
-    "core/agent/downloads.py": 2,
-    "core/agent/model_service.py": 9,
-    "core/agent/service.py": 7,
-    "core/approvals/service.py": 9,
-    "core/files/service.py": 7,
-    "core/users/access.py": 2,
-    "core/users/oidc.py": 2,
-    "core/users/service.py": 17,
-    "modules/budgets/lines/service.py": 7,
-    "modules/budgets/months/service.py": 1,
-    "modules/budgets/variance/service.py": 1,
-    "modules/claims/drafting/service.py": 14,
-    "modules/claims/review/service.py": 2,
-    "modules/knowledge/batches/service.py": 9,
-    "modules/knowledge/collections/service.py": 3,
-    "modules/knowledge/reading/embedding.py": 3,
-    "modules/knowledge/rules.py": 1,
-    "modules/knowledge/search/service.py": 1,
-    "shared/paging.py": 1,
-}
-LEGACY_CODES_COUNT = 99
+# Rule 13: problems raised without a literal code. None today.
+LEGACY_PROBLEM_SCHEMA_WITHOUT_CODE = False
+LEGACY_CODES: dict[str, int] = {}
+LEGACY_CODES_COUNT = 0
 
 _APP_ROOT = Path(application.__file__).parent
 
@@ -413,7 +391,7 @@ def _stale_schema_flag() -> list[str]:
     return problem_schema_problems(_contract(), legacy=True)
 
 
-@_plant("a raise without a code: raised without extensions")
+@_plant("a raise without a code: raised without code=")
 def _raise_without_code() -> list[str]:
     return code_problems(RaiseSites({"a.py": 2}, frozenset()), legacy={"a.py": 1})
 
@@ -450,8 +428,8 @@ def test_the_source_scan_reads_a_planted_raise(tmp_path: Path) -> None:
     )
     (tmp_path / "service.py").write_text(
         "def a():\n    raise Gone('x')\n"
-        "def b():\n    raise Gone('x', extensions={'code': 'is_gone'})\n"
-        "def c(why):\n    raise Gone('x', extensions={'code': why})\n"
+        "def b():\n    raise Gone('x', code='is_gone')\n"
+        "def c(why):\n    raise Gone('x', code=why)\n"
         "def d():\n    raise ValueError('x')\n",
         encoding="utf-8",
     )

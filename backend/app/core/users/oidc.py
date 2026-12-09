@@ -66,7 +66,8 @@ class OidcIdentityProvider:
                 if not error.response.is_server_error:
                     raise IdentityProviderUnavailable(
                         "The sign-in provider could not return its discovery document. "
-                        "Ask an administrator to check the OIDC issuer URL."
+                        "Ask an administrator to check the OIDC issuer URL.",
+                        code="identity_provider_unavailable",
                     ) from error
                 last_error = error
             if attempt + 1 < DISCOVERY_ATTEMPTS:
@@ -74,6 +75,7 @@ class OidcIdentityProvider:
         raise IdentityProviderUnavailable(
             "The sign-in provider is not responding. Try again in a moment.",
             headers={"Retry-After": "2"},
+            code="identity_provider_unavailable",
         ) from last_error
 
     async def authorization_url(

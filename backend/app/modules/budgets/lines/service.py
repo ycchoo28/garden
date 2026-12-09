@@ -91,7 +91,10 @@ class BudgetLinesService:
         self, caller: CurrentPerson, *, year_month: str, department_id: uuid.UUID | None
     ) -> list[LineView]:
         if department_id is not None and not caller.scope.covers(department_id):
-            raise Forbidden("You can read only your own department's budget lines.")
+            raise Forbidden(
+                "You can read only your own department's budget lines.",
+                code="budget_line_other_department",
+            )
         lines = await self._repo.current_lines(
             department_ids=visible_departments(caller, department_id),
             first_month=year_month,
@@ -135,12 +138,15 @@ class BudgetLinesService:
             )
         value = _amount(amount, errors)
         if errors:
-            raise Unprocessable("The budget line was not saved.", errors=errors)
+            raise Unprocessable(
+                "The budget line was not saved.", errors=errors, code="budget_line_invalid"
+            )
         await self._repo.lock_lines()
         if await self._repo.current_key_exists(department_id, year_month, category):
             raise Conflict(
                 "A budget line already exists for this department, month and category. "
-                "Replace it with a reason instead."
+                "Replace it with a reason instead.",
+                code="budget_line_exists",
             )
         line = BudgetLine(
             id=new_id(),
@@ -181,15 +187,20 @@ class BudgetLinesService:
         errors: list[FieldError] = []
         value = _amount(amount, errors)
         if errors:
-            raise Unprocessable("The budget line was not replaced.", errors=errors)
+            raise Unprocessable(
+                "The budget line was not replaced.", errors=errors, code="budget_line_invalid"
+            )
         await self._repo.lock_lines()
         current = await self._repo.current_for_update(line_id)
         if current is None:
-            raise NotFound("No current budget line has that identifier.")
+            raise NotFound(
+                "No current budget line has that identifier.", code="budget_line_not_found"
+            )
         if current.version != version:
             raise Conflict(
                 f"This budget line is now at version {current.version}. "
-                "Read it again before you replace it."
+                "Read it again before you replace it.",
+                code="budget_line_version_changed",
             )
         now = self._clock.now()
         old_amount = current.amount
@@ -232,7 +243,7 @@ class BudgetLinesService:
         rows = await self._repo.history(line_id)
         # A line outside the caller's departments reads as missing, so its existence stays hidden.
         if not rows or not caller.scope.covers(rows[0].department_id):
-            raise NotFound("No budget line has that identifier.")
+            raise NotFound("No budget line has that identifier.", code="budget_line_not_found")
         departments = await self._departments()
         return [self._view(row, departments) for row in rows]
 

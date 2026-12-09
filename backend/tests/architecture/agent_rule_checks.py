@@ -311,17 +311,14 @@ def _name(node: ast.expr) -> str:
 
 
 def _code_of(call: ast.Call) -> str | None:
-    """The literal code passed in `extensions={"code": ...}`, or None when it cannot be seen."""
+    """The literal code passed as `code="..."`, or None when it cannot be seen."""
     for keyword in call.keywords:
-        if keyword.arg == "extensions" and isinstance(keyword.value, ast.Dict):
-            for key, value in zip(keyword.value.keys, keyword.value.values, strict=True):
-                if (
-                    isinstance(key, ast.Constant)
-                    and key.value == "code"
-                    and isinstance(value, ast.Constant)
-                    and isinstance(value.value, str)
-                ):
-                    return value.value
+        if (
+            keyword.arg == "code"
+            and isinstance(keyword.value, ast.Constant)
+            and isinstance(keyword.value.value, str)
+        ):
+            return keyword.value.value
     return None
 
 
@@ -363,9 +360,7 @@ def code_problems(sites: RaiseSites, *, legacy: Mapping[str, int]) -> list[str]:
     for path in sorted(sites.without_code.keys() | legacy.keys()):
         found, allowed = sites.without_code.get(path, 0), legacy.get(path, 0)
         if found > allowed:
-            problems.append(
-                f'{path}: {found - allowed} problem(s) raised without extensions={{"code": ...}}'
-            )
+            problems.append(f'{path}: {found - allowed} problem(s) raised without code="..."')
         elif found < allowed:
             problems.append(f"{path}: lower the legacy count from {allowed} to {found}")
     return problems
