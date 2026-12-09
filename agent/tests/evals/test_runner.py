@@ -154,7 +154,7 @@ def test_template_rebuilds_when_recorded_embedder_changes(
     stale_marker = "garden-agent-eval-template:fake:old:old-fingerprint"
     calls: list[tuple[str, str]] = []
 
-    def template_marker() -> str:
+    def template_marker(_template: str) -> str:
         return stale_marker
 
     def database_exists(_name: str) -> bool:

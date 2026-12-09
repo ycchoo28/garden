@@ -37,7 +37,6 @@ class DshHarnessAdapter:
         task: EvalTask,
         *,
         portal_url: str,
-        database: str,
         home: Path,
         workspace: Path,
         acting_token: str,
@@ -47,7 +46,6 @@ class DshHarnessAdapter:
     ) -> None:
         self.task = task
         self.portal_url = portal_url
-        self.database = database
         self.acting_token = acting_token
         self.fixtures = fixtures
         self.confirmations = confirmations

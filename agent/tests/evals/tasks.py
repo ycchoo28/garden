@@ -19,7 +19,6 @@ class ReferenceContext(Protocol):
     workspace: Path
     portal_url: str
     acting_token: str
-    database: str
 
     def call(self, name: str, arguments: dict[str, object]) -> object: ...
 

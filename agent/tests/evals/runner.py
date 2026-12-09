@@ -6,7 +6,6 @@ import hashlib
 import json
 import os
 import re
-import secrets
 import shutil
 import socket
 import subprocess
@@ -17,9 +16,7 @@ import uuid
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import cast
-from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit, urlunsplit
-from urllib.request import Request, urlopen
 
 from garden.trace_contract import (
     GARDEN_EVAL_RUN_ID_ENV,
@@ -219,11 +216,16 @@ def new_database(name: str, *, template: str | None = None) -> None:
     psql("postgres", f'create database "{name}"{clause}')
 
 
-def _template_marker() -> str:
+def template_name(task: EvalTask) -> str:
+    """The template a trial of this task is cloned from: one per seed, so neither is rebuilt."""
+    return f"{TEMPLATE_DB}-demo" if task.requires_embedding else TEMPLATE_DB
+
+
+def _template_marker(template: str) -> str:
     return psql(
         "postgres",
         "select coalesce(shobj_description(oid, 'pg_database'), '') "
-        f"from pg_database where datname = '{TEMPLATE_DB}'",
+        f"from pg_database where datname = '{template}'",
     )
 
 
@@ -300,58 +302,8 @@ def start_api(
     return url
 
 
-def _request_json(  # pyright: ignore[reportUnusedFunction]
-    url: str,
-    *,
-    method: str,
-    body: dict[str, object] | None = None,
-    cookie: str | None = None,
-) -> tuple[int, object]:
-    data = None if body is None else json.dumps(body).encode()
-    request = Request(url, data=data, method=method)
-    if data is not None:
-        request.add_header("Content-Type", "application/json")
-    if cookie is not None:
-        request.add_header("Cookie", cookie)
-    try:
-        with urlopen(request, timeout=30) as response:
-            return response.status, cast(object, json.loads(response.read()))
-    except HTTPError as error:
-        content = error.read()
-        try:
-            response = cast(object, json.loads(content or b"null"))
-        except json.JSONDecodeError:
-            response = {"detail": content.decode("utf-8", "replace")}
-        return error.code, response
-    except (URLError, TimeoutError, json.JSONDecodeError) as error:
-        raise StepFailed(
-            f"Could not create a trial Agent login through the API: {error}."
-        ) from error
-
-
 def _create_agent_login(api_url: str, subject: str, device: str) -> str:
     return FixtureContext(api_url, Path()).as_person(subject).create_agent_login(device)
-
-
-def _create_person_session(database: str, subject: str) -> str:  # pyright: ignore[reportUnusedFunction]
-    browser_token = secrets.token_urlsafe(32)
-    hashed = hashlib.sha256(browser_token.encode()).hexdigest()
-    escaped_subject = subject.replace("'", "''")
-    psql(
-        database,
-        "insert into users.web_session (token_hash, person_id, created_at, last_seen_at) "
-        f"select '{hashed}', id, now(), now() from users.person "
-        f"where subject = '{escaped_subject}'",
-    )
-    if (
-        psql(
-            database,
-            f"select count(*) from users.web_session where token_hash = '{hashed}'",
-        )
-        != "1"
-    ):
-        raise StepFailed(f"The seeded person {subject!r} was not found for the browser session.")
-    return browser_token
 
 
 def fresh_logins(fixtures: FixtureContext, task: EvalTask) -> tuple[str, str]:
@@ -366,8 +318,9 @@ def ensure_template(
 ) -> dict[str, str]:
     fingerprint = _template_fingerprint(task, embedder)
     marker = f"garden-agent-eval-template:{embedder}:{fingerprint}"
-    login_file = output / "template-logins.json"
-    if _template_marker() == marker and login_file.is_file():
+    template = template_name(task)
+    login_file = output / f"{template.removeprefix('garden_agent_eval_')}-logins.json"
+    if _template_marker(template) == marker and login_file.is_file():
         try:
             logins = _as_object(cast(object, json.loads(login_file.read_text(encoding="utf-8"))))
             if (
@@ -383,11 +336,11 @@ def ensure_template(
         except (OSError, json.JSONDecodeError):
             pass
 
-    if _database_exists(TEMPLATE_DB):
-        drop_owned_database(TEMPLATE_DB)
-    new_database(TEMPLATE_DB)
+    if _database_exists(template):
+        drop_owned_database(template)
+    new_database(template)
     try:
-        template_env = _backend_env(TEMPLATE_DB, output / "template-files", env)
+        template_env = _backend_env(template, output / f"{template}-files", env)
         seed_modules = (
             ("app.migrate", "app.demo_seed")
             if task.requires_embedding
@@ -413,7 +366,7 @@ def ensure_template(
             services = Services()
             try:
                 api_url = start_api(
-                    TEMPLATE_DB,
+                    template,
                     temp / "files",
                     temp / "api.log",
                     env,
@@ -437,7 +390,7 @@ def ensure_template(
 
         psql(
             "postgres",
-            f"comment on database \"{TEMPLATE_DB}\" is '{marker}'",
+            f"comment on database \"{template}\" is '{marker}'",
         )
         login_file.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(login_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -447,7 +400,7 @@ def ensure_template(
         login_file.chmod(0o600)
         return logins
     except Exception:
-        drop_owned_database(TEMPLATE_DB)
+        drop_owned_database(template)
         raise
 
 
@@ -584,7 +537,7 @@ def run_trial(
     artifacts: list[dict[str, object]] = []
     services = Services()
     try:
-        new_database(database, template=TEMPLATE_DB)
+        new_database(database, template=template_name(task))
         db_created = True
         with tempfile.TemporaryDirectory(prefix=f"garden-eval-{trial_id}-") as temp_name:
             temp = Path(temp_name)
@@ -612,7 +565,6 @@ def run_trial(
                     adapter = DshHarnessAdapter(
                         task,
                         portal_url=proxy.url,
-                        database=database,
                         home=temp / "home",
                         workspace=workspace,
                         acting_token=acting_token,

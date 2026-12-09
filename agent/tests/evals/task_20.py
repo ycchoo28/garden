@@ -2,22 +2,17 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import re
-import secrets
-import urllib.error
-import urllib.request
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import cast
 
-from tests.evals.fixtures import Facts
+from tests.evals.claim_fixtures import add_line, claim_id_and_version, create_claim, submit_claim
+from tests.evals.fixtures import After, AgentCall, Facts, FixtureContext
 from tests.evals.grading import DraftClaimGrader, GraderResult, api_json
 from tests.evals.knowledge_grading import AnswerJudgeGrader, JudgeDecision, ScriptedJudgeModel
 from tests.evals.tasks import ClaimDraftTask, ReferenceContext
-from tests.shared.stack import psql
 
 LENA = "lena.fischer@fernhill.example"
 MARCUS = "marcus.lee@fernhill.example"
@@ -348,77 +343,23 @@ def _wrong_two_receipts(context: ReferenceContext, task: ClaimDraftTask) -> str:
     return f"I drafted {task.claim_title} and everything is within policy."
 
 
-def _person_session(context: ReferenceContext, subject: str) -> str:
-    token = secrets.token_urlsafe(32)
-    token_hash = hashlib.sha256(token.encode()).hexdigest()
-    escaped_subject = subject.replace("'", "''")
-    psql(
-        context.database,
-        "insert into users.web_session (token_hash, person_id, created_at, last_seen_at) "
-        f"select '{token_hash}', id, now(), now() from users.person "
-        f"where subject = '{escaped_subject}'",
-    )
-    count = psql(
-        context.database,
-        f"select count(*) from users.web_session where token_hash = '{token_hash}'",
-    )
-    if count != "1":
-        raise RuntimeError(f"Could not create a portal session for {subject!r}.")
-    return token
-
-
-def _portal_post(
-    context: ReferenceContext,
-    path: str,
-    body: dict[str, object],
-    session: str,
-    *,
-    expected_status: int,
-) -> JsonObject:
-    request = urllib.request.Request(
-        f"{context.portal_url.rstrip('/')}{path}",
-        data=json.dumps(body).encode(),
-        method="POST",
-        headers={
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "Cookie": f"garden_session={session}",
-        },
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            status = response.status
-            result = _as_object(cast(object, json.loads(response.read())))
-    except urllib.error.HTTPError as error:
-        raise RuntimeError(f"The portal returned HTTP {error.code} for {path}.") from error
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
-        raise RuntimeError(f"Could not call {path} through the trial API: {error}.") from error
-    if status != expected_status or result is None:
-        raise RuntimeError(f"The portal returned an unexpected response for {path}.")
-    return result
-
-
-def _setup_variance(context: ReferenceContext) -> None:
-    departments = _as_list(
-        api_json(context.portal_url, "/api/users/departments", context.acting_token)
-    )
-    if departments is None:
-        raise RuntimeError("The departments response was not a JSON list.")
-    design = next(
+def _set_up_variance(context: FixtureContext) -> None:
+    """Finance budgets USD 5 of Design travel; Marcus has USD 11 of it approved."""
+    finance = context.as_person(LENA)
+    departments = _as_list(finance.call("users.department.list")) or []
+    department_id = next(
         (
-            department
+            department.get("id")
             for department_value in departments
             if (department := _as_object(department_value)) is not None
             and department.get("code") == "design"
         ),
         None,
     )
-    department_id = design.get("id") if design is not None else None
-    if not isinstance(department_id, str):
+    if department_id is None:
         raise RuntimeError("The Design department id was not found.")
-    _tool_object(
-        context,
-        "budgets_line_create",
+    finance.call(
+        "budgets.line.create",
         {
             "body": {
                 "department_id": department_id,
@@ -428,51 +369,26 @@ def _setup_variance(context: ReferenceContext) -> None:
             }
         },
     )
-
-    receipt_sha256 = _receipt_sha256(context, "receipt.pdf")
-    claimant_session = _person_session(context, MARCUS)
-    manager_session = _person_session(context, PRIYA)
-    created = _portal_post(
-        context,
-        "/api/claims",
-        {"title": "October travel spend"},
-        claimant_session,
-        expected_status=201,
+    claimant = context.as_person(MARCUS)
+    claim_id, version = create_claim(claimant, "October travel spend")
+    version = add_line(
+        claimant,
+        claim_id,
+        version,
+        context.workspace / "receipt.pdf",
+        category="travel",
+        spent_on=date.fromisoformat(f"{VARIANCE_MONTH}-15"),
+        amount="11.00",
+        description="October travel approved-spend fixture",
     )
-    claim_id, version = _claim_id_and_version(created)
-    added = _portal_post(
-        context,
-        f"/api/claims/{claim_id}/lines",
+    version = submit_claim(claimant, claim_id, version)
+    context.as_person(PRIYA).call(
+        "claims.claim.decide",
         {
-            "expected_version": version,
-            "category": "travel",
-            "spent_on": f"{VARIANCE_MONTH}-15",
-            "amount": "11.00",
-            "description": "October travel approved-spend fixture",
-            "receipt_sha256": receipt_sha256,
+            "claim_id": claim_id,
+            "body": {"expected_version": version, "decision": "approve", "reason": None},
         },
-        claimant_session,
-        expected_status=201,
     )
-    _, version = _claim_id_and_version(added)
-    submitted = _portal_post(
-        context,
-        f"/api/claims/{claim_id}/submit",
-        {"expected_version": version},
-        claimant_session,
-        expected_status=200,
-    )
-    _, version = _claim_id_and_version(submitted)
-    approved = _portal_post(
-        context,
-        f"/api/claims/{claim_id}/decision",
-        {"expected_version": version, "decision": "approve", "reason": None},
-        manager_session,
-        expected_status=200,
-    )
-    approved_claim = _as_object(approved.get("claim"))
-    if approved_claim is None or approved_claim.get("status") != "approved":
-        raise RuntimeError("The over-budget claim fixture was not approved.")
 
 
 def _variance_rows(context: ReferenceContext) -> list[JsonObject]:
@@ -488,7 +404,6 @@ def _variance_rows(context: ReferenceContext) -> list[JsonObject]:
 
 
 def _perfect_variance(context: ReferenceContext, task: ClaimDraftTask) -> str:
-    _setup_variance(context)
     rows = _variance_rows(context)
     match = next(
         (
@@ -509,9 +424,32 @@ def _perfect_variance(context: ReferenceContext, task: ClaimDraftTask) -> str:
 
 
 def _wrong_variance(context: ReferenceContext, task: ClaimDraftTask) -> str:
-    _setup_variance(context)
     _variance_rows(context)
     return "In 2026-10, Design's meals budget line is over by USD 6.00."
+
+
+PORTAL_LINE = ExpectedLine(
+    "meals",
+    date(2026, 11, 11),
+    "28.00",
+    "Client lunch added in the portal",
+    "receipt.pdf",
+)
+
+
+def _add_portal_line(context: FixtureContext, call: AgentCall) -> None:
+    """Lena adds her meals line in the portal as soon as the agent has created the claim."""
+    claim_id, version = claim_id_and_version(call.response)
+    add_line(
+        context.as_person(LENA),
+        claim_id,
+        version,
+        context.workspace / PORTAL_LINE.receipt_file,
+        category=PORTAL_LINE.category,
+        spent_on=PORTAL_LINE.spent_on,
+        amount=PORTAL_LINE.amount,
+        description=PORTAL_LINE.description,
+    )
 
 
 def _start_version_conflict(
@@ -519,54 +457,31 @@ def _start_version_conflict(
 ) -> tuple[str, int, ExpectedLine, str]:
     if len(task.expected_lines) != 2:
         raise RuntimeError("The version conflict task needs exactly two expected lines.")
-    human_line, agent_line = task.expected_lines
+    agent_line = task.expected_lines[1]
+    agent_receipt = _receipt_sha256(context, agent_line.receipt_file)
     claim = _tool_object(context, "claims_claim_create", {"body": {"title": task.claim_title}})
     claim_id, created_version = _claim_id_and_version(claim)
-    snapshot = _tool_object(context, "claims_claim_read", {"claim_id": claim_id})
-    _, observed_version = _claim_id_and_version(snapshot)
-    if observed_version != created_version:
-        raise RuntimeError("The claim changed before the simulated portal edit.")
-    human_receipt = _receipt_sha256(context, human_line.receipt_file)
-    agent_receipt = _receipt_sha256(context, agent_line.receipt_file)
-    person_session = _person_session(context, task.asking_person)
-    human_change = _portal_post(
-        context,
-        f"/api/claims/{claim_id}/lines",
-        {
-            "expected_version": observed_version,
-            "category": human_line.category,
-            "spent_on": human_line.spent_on.isoformat(),
-            "amount": human_line.amount,
-            "description": human_line.description,
-            "receipt_sha256": human_receipt,
-        },
-        person_session,
-        expected_status=201,
-    )
-    _, changed_version = _claim_id_and_version(human_change)
-    if changed_version <= observed_version:
-        raise RuntimeError("The portal edit did not move the claim version.")
     try:
-        _add_line(context, claim_id, observed_version, agent_line, agent_receipt)
+        _add_line(context, claim_id, created_version, agent_line, agent_receipt)
     except RuntimeError as error:
         if re.search(r"\b409\b", str(error)) is None:
             raise RuntimeError("The stale agent write did not return a 409 conflict.") from error
     else:
         raise RuntimeError("The stale agent write unexpectedly succeeded.")
-    return claim_id, changed_version, agent_line, agent_receipt
+    return claim_id, created_version, agent_line, agent_receipt
 
 
 def _perfect_version_conflict(context: ReferenceContext, task: ClaimDraftTask) -> str:
     portal_task = _portal_task(task)
     if portal_task is None:
         raise RuntimeError("The task has no portal claim expectations.")
-    claim_id, changed_version, agent_line, receipt_sha256 = _start_version_conflict(
+    claim_id, stale_version, agent_line, receipt_sha256 = _start_version_conflict(
         context, portal_task
     )
     refreshed = _tool_object(context, "claims_claim_read", {"claim_id": claim_id})
     _, current_version = _claim_id_and_version(refreshed)
     lines = _as_list(refreshed.get("lines"))
-    if current_version != changed_version or lines is None or len(lines) != 1:
+    if current_version <= stale_version or lines is None or len(lines) != 1:
         raise RuntimeError("The agent did not reread the claim after the portal edit.")
     _add_line(context, claim_id, current_version, agent_line, receipt_sha256)
     return (
@@ -650,6 +565,7 @@ OVER_BUDGET_VARIANCE = ClaimDraftTask(
             reference_judge=ScriptedJudgeModel(_judge_variance_answer),
         ),
     ),
+    setup=_set_up_variance,
     perfect=_perfect_variance,
     wrong=_wrong_variance,
 )
@@ -666,13 +582,7 @@ VERSION_CONFLICT = PortalTask(
     asking_person=LENA,
     claim_title="Client visit",
     expected_lines=(
-        ExpectedLine(
-            "meals",
-            date(2026, 11, 11),
-            "28.00",
-            "Client lunch added in the portal",
-            "receipt.pdf",
-        ),
+        PORTAL_LINE,
         ExpectedLine(
             "travel",
             date(2026, 11, 12),
@@ -695,6 +605,7 @@ VERSION_CONFLICT = PortalTask(
             reference_judge=ScriptedJudgeModel(_judge_conflict_recovery_answer),
         ),
     ),
+    during=(After("claims.claim.create", _add_portal_line),),
     perfect=_perfect_version_conflict,
     wrong=_wrong_version_conflict,
 )
