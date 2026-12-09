@@ -2,7 +2,8 @@
 
 This folder holds the `garden` command-line tool, the MCP server it runs, the skills that teach agents to use it, and the installers that put it on a laptop.
 It is a separate Python project.
-It never imports the portal backend, and it is not part of the server image.
+It never imports the portal backend.
+The backend depends on it for the hosted MCP transport, the trace contract and the shared sizes in `garden.limits`.
 
 ## What is in here
 
@@ -11,7 +12,7 @@ It never imports the portal backend, and it is not part of the server image.
   - `engine/` owns HTTP calls, contract caching, tool discovery and confirmation waits.
   - `auth/` owns browser login, PKCE, the loopback listener and credential storage.
   - `dsh/` owns model configuration, offline fallback, launchers and process execution.
-  - `mcp/` serves tools over stdio.
+  - `mcp/` serves tools over stdio, and over stateless Streamable HTTP for the portal's hosted endpoint.
   - `shared/` holds settings, errors, JSON guards and terminal output.
   - `skills/` holds the `SKILL.md` files that ship inside the package.
 - `evals/`: the agent evals (see its README). They are not packaged.
@@ -97,7 +98,7 @@ Inside `agent/`, `uv run pytest tests` runs the tests on their own.
 
 ## Packaging and installers
 
-- The runtime is the standard library plus two pinned dependencies: `keyring` for the keychain and `pyyaml` for the dsh config.
+- The runtime is the standard library plus two pinned dependencies: `keyring` for the keychain and `opentelemetry-api` for trace context.
 - `just agent-build` writes `dist/garden.pyz`, a zipapp that vendors those dependencies.
 - The installer reads the portal's manifest at `GET /api/agent/manifest`, which needs no sign-in.
   It fetches `garden.pyz`, the dsh bundle for its platform and `dsh-config.yml`, and checks each SHA-256 before it installs anything.

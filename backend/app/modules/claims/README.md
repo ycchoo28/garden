@@ -22,6 +22,7 @@ Schema: `claims`. Tables: `claim` and `line`, both owned by the `drafting` featu
 ## Interface
 
 Import from `app.modules.claims` only: `router`, `ROLES` and `PERMISSIONS`.
+It also exports `ClaimsService`, `get_claims_service` and `SpendRow`, and the claim flow that the seed loads (`CLAIM_FLOW_CODE`, `CLAIM_FLOW_NAME`, `CLAIM_FLOW_STEPS` and `FlowStepSeed`).
 The approved spend per department, month and category remains available through `ClaimsService.approved_spend`.
 Variance counts approved, nonvoided claim lines only, through the documented Budgets reporting read in [the Budgets module contract](../budgets/README.md).
 A line uses the public Budgets `CATEGORIES` contract, the same list Budget lines use.

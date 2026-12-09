@@ -34,7 +34,7 @@
 
 ## Interface
 
-Import from `app.modules.knowledge` only: `router`, `ROLES` and `PERMISSIONS`. Export a service or a type here only when another module needs it.
+Import from `app.modules.knowledge` only: `router`, `ROLES` and `PERMISSIONS`, and the batch flow that the seed loads (`KNOWLEDGE_FLOW_CODE`, `KNOWLEDGE_FLOW_NAME`, `KNOWLEDGE_FLOW_STEPS` and `KnowledgeFlowStep`). Export a service or a type here only when another module needs it.
 
 ## Key decisions
 
