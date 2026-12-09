@@ -516,7 +516,7 @@ export const budgetsVarianceReadQueryKey = (options: Options<BudgetsVarianceRead
 /**
  * Read Variance
  *
- * Compare budget with actual spend by department, month and category for a range of months. Managers see only their own department.
+ * Compare budget with actual spend by department, month and category for a range of months. Variance is budget minus actual spend, where actual spend is approved claim lines, so a negative variance means spend above budget. Amounts are US dollars. Managers see only their own department.
  */
 export const budgetsVarianceReadOptions = (options: Options<BudgetsVarianceReadData>) => queryOptions<BudgetsVarianceReadResponse, BudgetsVarianceReadError, BudgetsVarianceReadResponse, ReturnType<typeof budgetsVarianceReadQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
@@ -586,7 +586,7 @@ export const claimsClaimListInfiniteOptions = (options?: Options<ClaimsClaimList
 /**
  * Create Claim
  *
- * Create a draft claim. Add lines to it before you submit.
+ * Create a draft claim, then add its lines. Only the person can certify and submit it, in the portal: an agent cannot.
  */
 export const claimsClaimCreateMutation = (options?: Partial<Options<ClaimsClaimCreateData>>): UseMutationOptions<ClaimsClaimCreateResponse, ClaimsClaimCreateError, Options<ClaimsClaimCreateData>> => {
     const mutationOptions: UseMutationOptions<ClaimsClaimCreateResponse, ClaimsClaimCreateError, Options<ClaimsClaimCreateData>> = {
@@ -627,7 +627,7 @@ export const claimsClaimReadQueryKey = (options: Options<ClaimsClaimReadData>) =
 /**
  * Read Claim
  *
- * Read one claim with its lines, receipts and decision history.
+ * Read one claim with its lines, receipts and decision history. Amounts are US dollars.
  */
 export const claimsClaimReadOptions = (options: Options<ClaimsClaimReadData>) => queryOptions<ClaimsClaimReadResponse, ClaimsClaimReadError, ClaimsClaimReadResponse, ReturnType<typeof claimsClaimReadQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
@@ -721,7 +721,7 @@ export const claimsClaimSubmitMutation = (options?: Partial<Options<ClaimsClaimS
 /**
  * Withdraw Claim
  *
- * Withdraw a submitted claim before anyone has decided it. The person confirms this first.
+ * Withdraw a submitted claim before anyone has decided it. The person confirms this first. A withdrawn claim cannot be changed or submitted again.
  */
 export const claimsClaimWithdrawMutation = (options?: Partial<Options<ClaimsClaimWithdrawData>>): UseMutationOptions<ClaimsClaimWithdrawResponse, ClaimsClaimWithdrawError, Options<ClaimsClaimWithdrawData>> => {
     const mutationOptions: UseMutationOptions<ClaimsClaimWithdrawResponse, ClaimsClaimWithdrawError, Options<ClaimsClaimWithdrawData>> = {

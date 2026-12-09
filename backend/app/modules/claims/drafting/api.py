@@ -73,7 +73,8 @@ async def list_claims(
     status_code=201,
     **op(
         "claims.claim.create",
-        "Create a draft claim. Add lines to it before you submit.",
+        "Create a draft claim, then add its lines. Only the person can certify and submit it, "
+        "in the portal: an agent cannot.",
         confirm=False,
     ),
 )
@@ -90,7 +91,7 @@ async def create_claim(
     response_model=ClaimDetailOut,
     **op(
         "claims.claim.read",
-        "Read one claim with its lines, receipts and decision history.",
+        "Read one claim with its lines, receipts and decision history. Amounts are US dollars.",
         confirm=False,
     ),
 )
@@ -184,7 +185,8 @@ async def submit_claim(
     response_model=ClaimDetailOut,
     **op(
         WITHDRAW_OPERATION,
-        "Withdraw a submitted claim before anyone has decided it. The person confirms this first.",
+        "Withdraw a submitted claim before anyone has decided it. The person confirms this first. "
+        "A withdrawn claim cannot be changed or submitted again.",
         confirm=True,
     ),
 )

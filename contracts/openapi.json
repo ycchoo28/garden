@@ -3607,7 +3607,7 @@
     },
     "/api/budgets/variance": {
       "get": {
-        "description": "Compare budget with actual spend by department, month and category for a range of months. Managers see only their own department.",
+        "description": "Compare budget with actual spend by department, month and category for a range of months. Variance is budget minus actual spend, where actual spend is approved claim lines, so a negative variance means spend above budget. Amounts are US dollars. Managers see only their own department.",
         "operationId": "budgets.variance.read",
         "parameters": [
           {
@@ -3832,7 +3832,7 @@
         "x-permission": "claims.view"
       },
       "post": {
-        "description": "Create a draft claim. Add lines to it before you submit.",
+        "description": "Create a draft claim, then add its lines. Only the person can certify and submit it, in the portal: an agent cannot.",
         "operationId": "claims.claim.create",
         "requestBody": {
           "content": {
@@ -3942,7 +3942,7 @@
     },
     "/api/claims/{claim_id}": {
       "get": {
-        "description": "Read one claim with its lines, receipts and decision history.",
+        "description": "Read one claim with its lines, receipts and decision history. Amounts are US dollars.",
         "operationId": "claims.claim.read",
         "parameters": [
           {
@@ -4292,7 +4292,7 @@
     },
     "/api/claims/{claim_id}/withdraw": {
       "post": {
-        "description": "Withdraw a submitted claim before anyone has decided it. The person confirms this first.",
+        "description": "Withdraw a submitted claim before anyone has decided it. The person confirms this first. A withdrawn claim cannot be changed or submitted again.",
         "operationId": "claims.claim.withdraw",
         "parameters": [
           {

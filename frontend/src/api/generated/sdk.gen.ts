@@ -217,7 +217,7 @@ export const budgetsMonthClose = <ThrowOnError extends boolean = false>(options:
 /**
  * Read Variance
  *
- * Compare budget with actual spend by department, month and category for a range of months. Managers see only their own department.
+ * Compare budget with actual spend by department, month and category for a range of months. Variance is budget minus actual spend, where actual spend is approved claim lines, so a negative variance means spend above budget. Amounts are US dollars. Managers see only their own department.
  */
 export const budgetsVarianceRead = <ThrowOnError extends boolean = false>(options: Options<BudgetsVarianceReadData, ThrowOnError>): RequestResult<BudgetsVarianceReadResponses, BudgetsVarianceReadErrors, ThrowOnError> => (options.client ?? client).get<BudgetsVarianceReadResponses, BudgetsVarianceReadErrors, ThrowOnError>({ url: '/api/budgets/variance', ...options });
 
@@ -231,7 +231,7 @@ export const claimsClaimList = <ThrowOnError extends boolean = false>(options?: 
 /**
  * Create Claim
  *
- * Create a draft claim. Add lines to it before you submit.
+ * Create a draft claim, then add its lines. Only the person can certify and submit it, in the portal: an agent cannot.
  */
 export const claimsClaimCreate = <ThrowOnError extends boolean = false>(options: Options<ClaimsClaimCreateData, ThrowOnError>): RequestResult<ClaimsClaimCreateResponses, ClaimsClaimCreateErrors, ThrowOnError> => (options.client ?? client).post<ClaimsClaimCreateResponses, ClaimsClaimCreateErrors, ThrowOnError>({
     url: '/api/claims',
@@ -252,7 +252,7 @@ export const claimsDecisionQueue = <ThrowOnError extends boolean = false>(option
 /**
  * Read Claim
  *
- * Read one claim with its lines, receipts and decision history.
+ * Read one claim with its lines, receipts and decision history. Amounts are US dollars.
  */
 export const claimsClaimRead = <ThrowOnError extends boolean = false>(options: Options<ClaimsClaimReadData, ThrowOnError>): RequestResult<ClaimsClaimReadResponses, ClaimsClaimReadErrors, ThrowOnError> => (options.client ?? client).get<ClaimsClaimReadResponses, ClaimsClaimReadErrors, ThrowOnError>({ url: '/api/claims/{claim_id}', ...options });
 
@@ -315,7 +315,7 @@ export const claimsClaimSubmit = <ThrowOnError extends boolean = false>(options:
 /**
  * Withdraw Claim
  *
- * Withdraw a submitted claim before anyone has decided it. The person confirms this first.
+ * Withdraw a submitted claim before anyone has decided it. The person confirms this first. A withdrawn claim cannot be changed or submitted again.
  */
 export const claimsClaimWithdraw = <ThrowOnError extends boolean = false>(options: Options<ClaimsClaimWithdrawData, ThrowOnError>): RequestResult<ClaimsClaimWithdrawResponses, ClaimsClaimWithdrawErrors, ThrowOnError> => (options.client ?? client).post<ClaimsClaimWithdrawResponses, ClaimsClaimWithdrawErrors, ThrowOnError>({
     url: '/api/claims/{claim_id}/withdraw',
