@@ -17,6 +17,8 @@ Static architecture commands run through `just architecture-check`, included in 
 | Declared reporting tables and columns exist | Database architecture test `test_reporting_contracts.py` |
 | Variance approval parity and role scope | Budget HTTP behavior tests in `test_budget_lines.py` |
 | Explicit Critical operation choice | Required `confirm` argument to `op` |
+| Every response list declared, and its cap, sort, index and page parameters true | `backend/tests/architecture/test_collections.py` in backend-check; rules refuse impossible values at startup |
+| A paged list returns every row exactly once | Module HTTP behavior tests using `backend/tests/paging.py` |
 | Reviewed Critical operations, public routes, permissions and no cross-schema foreign keys | Backend architecture tests |
 | Agent exhaustive layers and package interfaces | Agent Import Linter and agent architecture checks |
 | Agent skills reference published Operations | Agent architecture skill test |

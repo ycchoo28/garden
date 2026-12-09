@@ -1,0 +1,26 @@
+"""ORM models. Every table lives in the __NAME__ schema."""
+
+import uuid
+
+from sqlalchemy import Index, MetaData, String
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from app.shared.db import NAMING_CONVENTION
+from app.shared.ids import new_id
+
+
+class Base(DeclarativeBase):
+    metadata = MetaData(schema="__NAME__", naming_convention=NAMING_CONVENTION)
+
+
+class Entry(Base):
+    """The starter row of the paged list. Rename it to what the module owns."""
+
+    __tablename__ = "entry"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(200))
+
+
+# Serves the sort of the list, with the id as its tie-breaker.
+_ = Index("ix_entry_name_id", Entry.name, Entry.id)

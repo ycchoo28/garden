@@ -20,7 +20,7 @@ from garden.auth import (
 )
 from garden.cli.tree import _body_from, _Tree, add_generated
 from garden.dsh import configure, run, write_launcher
-from garden.engine import Engine, PortalClient, Tool, connect
+from garden.engine import Engine, PortalClient, Tool, connect, partial_note
 from garden.mcp import serve_stdio
 from garden.shared import (
     GardenError,
@@ -306,3 +306,7 @@ def _run_tool(engine: Engine, tool: Tool, args: argparse.Namespace) -> None:
         arguments["body"] = _body_from(args, tool)
     result = engine.call(tool, arguments, notify=_tell_the_person)
     render(result, as_json=args.json)
+    note = partial_note(tool.paging, result)
+    if note is not None:
+        # Beside the output, so --json stays one JSON document.
+        print(note, file=sys.stderr, flush=True)

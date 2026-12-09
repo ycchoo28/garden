@@ -10,7 +10,8 @@ Agents adding a module by hand copy the wrong conventions from whichever file th
 
 `just new-module <name>` creates a module from the templates in `scripts/templates/module`.
 It fills in names, registers the module in `composition.py` at the anchor comments, and regenerates the contract and client.
-CI runs the scaffold on a throwaway module and then runs the full check against it.
+With `--list` it lays the templates in `scripts/templates/list` over them, to start the module with a paged list ([ADR 0035](0035-every-list-declares-how-it-stays-small.md)).
+CI runs the scaffold on a throwaway module of each kind and then runs the full check against them.
 
 ## Consequences
 

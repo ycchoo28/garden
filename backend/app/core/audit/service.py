@@ -57,8 +57,17 @@ class AuditService:
             )
         )
 
-    async def recent(self, limit: int) -> list[AuditEntry]:
-        rows: Sequence[AuditEvent] = await self._repo.recent(limit)
+    async def newest(
+        self,
+        limit: int,
+        *,
+        occurred_from: datetime | None,
+        occurred_to: datetime | None,
+        after: tuple[datetime, uuid.UUID] | None,
+    ) -> list[AuditEntry]:
+        rows: Sequence[AuditEvent] = await self._repo.newest(
+            limit, occurred_from=occurred_from, occurred_to=occurred_to, after=after
+        )
         return [
             AuditEntry(
                 id=row.id,
@@ -73,6 +82,9 @@ class AuditService:
             )
             for row in rows
         ]
+
+    async def count(self, *, occurred_from: datetime | None, occurred_to: datetime | None) -> int:
+        return await self._repo.count(occurred_from=occurred_from, occurred_to=occurred_to)
 
 
 def get_audit_service(

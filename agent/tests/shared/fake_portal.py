@@ -76,6 +76,8 @@ class FakePortal:
     extra_paths: dict[str, dict[str, Any]] = field(
         default_factory=lambda: dict[str, dict[str, Any]]()
     )
+    # What an extra route answers, by path, in place of what it received.
+    extra_replies: dict[str, Any] = field(default_factory=lambda: dict[str, Any]())
     logouts: list[str] = field(default_factory=lambda: list[str]())
     # Counts for tests: how often the contract is fetched, and how often the person's permissions
     # are read.
@@ -370,7 +372,8 @@ class _Handler(BaseHTTPRequestHandler):
             if re.fullmatch(pattern, path) is None:
                 continue
             body = self._body() if method == "POST" else {}
-            self._send(200, {"method": method, "path": path, "body": body})
+            echo = {"method": method, "path": path, "body": body}
+            self._send(200, self.fake.extra_replies.get(path, echo))
             return True
         return False
 
