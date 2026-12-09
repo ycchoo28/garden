@@ -159,6 +159,50 @@ export type BatchIn = {
 };
 
 /**
+ * BatchNextStepOut
+ *
+ * A step the server offers next for a batch (ADR 0033). It is advice, not a permit.
+ *
+ * Act on `kind`, `operation` and `arguments`. `label` and `reason` are for display only.
+ */
+export type BatchNextStepOut = {
+    /**
+     * Arguments
+     */
+    arguments: {
+        [key: string]: string;
+    };
+    /**
+     * Critical
+     */
+    critical: boolean;
+    /**
+     * Kind
+     */
+    kind: 'upload_file' | 'prepare' | 'submit' | 'approve';
+    /**
+     * Label
+     */
+    label: string;
+    /**
+     * Needs
+     */
+    needs: Array<'file'>;
+    /**
+     * Operation
+     */
+    operation: string;
+    /**
+     * Person Only
+     */
+    person_only: boolean;
+    /**
+     * Reason
+     */
+    reason: string;
+};
+
+/**
  * BatchOut
  */
 export type BatchOut = {
@@ -194,6 +238,10 @@ export type BatchOut = {
      * Mode
      */
     mode: string;
+    /**
+     * Next Steps
+     */
+    next_steps: Array<BatchNextStepOut>;
     /**
      * Prepared At
      */

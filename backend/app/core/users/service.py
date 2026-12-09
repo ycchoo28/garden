@@ -61,6 +61,9 @@ class CurrentPerson:
     roles: frozenset[str]
     permissions: frozenset[str]
     scope: DataScope
+    # Person-only permissions the person holds but this Agent login does not, so a next step that
+    # needs one can be handed back to the person (ADR 0033). Empty for a browser session.
+    person_only: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -294,7 +297,14 @@ class UserService:
         await self._repo.commit()
         assembled = await self._assemble(person, roles)
         held = assembled.permissions & agent_allowed
-        return replace(assembled, permissions=frozenset(held)), login
+        return (
+            replace(
+                assembled,
+                permissions=frozenset(held),
+                person_only=assembled.permissions - held,
+            ),
+            login,
+        )
 
     async def list_cli_logins(self, person_id: uuid.UUID) -> list[CliLogin]:
         return list(await self._repo.cli_logins_of(person_id))

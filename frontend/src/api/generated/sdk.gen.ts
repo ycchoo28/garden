@@ -372,7 +372,7 @@ export const knowledgeBatchList = <ThrowOnError extends boolean = false>(options
 /**
  * Read Batch
  *
- * Read an import batch, its files and its preparation report.
+ * Read an import batch, its files, its preparation report and the steps offered next.
  */
 export const knowledgeBatchRead = <ThrowOnError extends boolean = false>(options: Options<KnowledgeBatchReadData, ThrowOnError>): RequestResult<KnowledgeBatchReadResponses, KnowledgeBatchReadErrors, ThrowOnError> => (options.client ?? client).get<KnowledgeBatchReadResponses, KnowledgeBatchReadErrors, ThrowOnError>({ url: '/api/knowledge/batches/{batch_id}', ...options });
 

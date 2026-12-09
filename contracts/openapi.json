@@ -268,6 +268,69 @@
         "title": "BatchIn",
         "type": "object"
       },
+      "BatchNextStepOut": {
+        "description": "A step the server offers next for a batch (ADR 0033). It is advice, not a permit.\n\nAct on `kind`, `operation` and `arguments`. `label` and `reason` are for display only.",
+        "properties": {
+          "arguments": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Arguments",
+            "type": "object"
+          },
+          "critical": {
+            "title": "Critical",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "upload_file",
+              "prepare",
+              "submit",
+              "approve"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "needs": {
+            "items": {
+              "const": "file",
+              "type": "string"
+            },
+            "maxItems": 1,
+            "title": "Needs",
+            "type": "array"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "person_only": {
+            "title": "Person Only",
+            "type": "boolean"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "operation",
+          "arguments",
+          "label",
+          "reason",
+          "critical",
+          "person_only",
+          "needs"
+        ],
+        "title": "BatchNextStepOut",
+        "type": "object"
+      },
       "BatchOut": {
         "properties": {
           "access_rules": {
@@ -333,6 +396,14 @@
             "title": "Mode",
             "type": "string"
           },
+          "next_steps": {
+            "items": {
+              "$ref": "#/components/schemas/BatchNextStepOut"
+            },
+            "maxItems": 4,
+            "title": "Next Steps",
+            "type": "array"
+          },
           "prepared_at": {
             "anyOf": [
               {
@@ -387,7 +458,8 @@
           "prepared_at",
           "applied_at",
           "undone_at",
-          "files"
+          "files",
+          "next_steps"
         ],
         "title": "BatchOut",
         "type": "object"
@@ -4657,7 +4729,7 @@
     },
     "/api/knowledge/batches/{batch_id}": {
       "get": {
-        "description": "Read an import batch, its files and its preparation report.",
+        "description": "Read an import batch, its files, its preparation report and the steps offered next.",
         "operationId": "knowledge.batch.read",
         "parameters": [
           {
@@ -4711,6 +4783,18 @@
           "confirm": false,
           "save": true,
           "tool": true
+        },
+        "x-collections": {
+          "$.next_steps": {
+            "cap": 4,
+            "kind": "bounded",
+            "reason": "At most one step of each kind, and the kinds are a closed set of four."
+          },
+          "$.next_steps[].needs": {
+            "cap": 1,
+            "kind": "bounded",
+            "reason": "The only input a batch step needs is a file."
+          }
         },
         "x-permission": "knowledge.batch.prepare"
       }
@@ -4782,6 +4866,18 @@
           "save": true,
           "tool": false
         },
+        "x-collections": {
+          "$.next_steps": {
+            "cap": 4,
+            "kind": "bounded",
+            "reason": "At most one step of each kind, and the kinds are a closed set of four."
+          },
+          "$.next_steps[].needs": {
+            "cap": 1,
+            "kind": "bounded",
+            "reason": "The only input a batch step needs is a file."
+          }
+        },
         "x-permission": "knowledge.batch.decide"
       }
     },
@@ -4851,6 +4947,18 @@
           "confirm": false,
           "save": true,
           "tool": true
+        },
+        "x-collections": {
+          "$.next_steps": {
+            "cap": 4,
+            "kind": "bounded",
+            "reason": "At most one step of each kind, and the kinds are a closed set of four."
+          },
+          "$.next_steps[].needs": {
+            "cap": 1,
+            "kind": "bounded",
+            "reason": "The only input a batch step needs is a file."
+          }
         },
         "x-permission": "knowledge.batch.cancel"
       }
@@ -4981,6 +5089,18 @@
           "confirm": false,
           "save": true,
           "tool": true
+        },
+        "x-collections": {
+          "$.next_steps": {
+            "cap": 4,
+            "kind": "bounded",
+            "reason": "At most one step of each kind, and the kinds are a closed set of four."
+          },
+          "$.next_steps[].needs": {
+            "cap": 1,
+            "kind": "bounded",
+            "reason": "The only input a batch step needs is a file."
+          }
         },
         "x-permission": "knowledge.batch.prepare"
       }
@@ -5122,6 +5242,18 @@
           "save": true,
           "tool": false
         },
+        "x-collections": {
+          "$.next_steps": {
+            "cap": 4,
+            "kind": "bounded",
+            "reason": "At most one step of each kind, and the kinds are a closed set of four."
+          },
+          "$.next_steps[].needs": {
+            "cap": 1,
+            "kind": "bounded",
+            "reason": "The only input a batch step needs is a file."
+          }
+        },
         "x-permission": "knowledge.batch.decide"
       }
     },
@@ -5182,6 +5314,18 @@
           "save": true,
           "tool": true
         },
+        "x-collections": {
+          "$.next_steps": {
+            "cap": 4,
+            "kind": "bounded",
+            "reason": "At most one step of each kind, and the kinds are a closed set of four."
+          },
+          "$.next_steps[].needs": {
+            "cap": 1,
+            "kind": "bounded",
+            "reason": "The only input a batch step needs is a file."
+          }
+        },
         "x-permission": "knowledge.batch.submit"
       }
     },
@@ -5241,6 +5385,18 @@
           "confirm": true,
           "save": true,
           "tool": true
+        },
+        "x-collections": {
+          "$.next_steps": {
+            "cap": 4,
+            "kind": "bounded",
+            "reason": "At most one step of each kind, and the kinds are a closed set of four."
+          },
+          "$.next_steps[].needs": {
+            "cap": 1,
+            "kind": "bounded",
+            "reason": "The only input a batch step needs is a file."
+          }
         },
         "x-permission": "knowledge.batch.undo"
       }
@@ -5479,6 +5635,18 @@
           "confirm": false,
           "save": true,
           "tool": true
+        },
+        "x-collections": {
+          "$.next_steps": {
+            "cap": 4,
+            "kind": "bounded",
+            "reason": "At most one step of each kind, and the kinds are a closed set of four."
+          },
+          "$.next_steps[].needs": {
+            "cap": 1,
+            "kind": "bounded",
+            "reason": "The only input a batch step needs is a file."
+          }
         },
         "x-permission": "knowledge.batch.prepare"
       }

@@ -69,6 +69,20 @@ test("an admin creates a collection, finance starts the batch, an admin approves
   await page.getByRole("button", { name: "Add file" }).click();
   await expect(page.getByText("retention.md")).toBeVisible();
 
+  // The server now offers one next step, so the dialog opens right after the upload (ADR 0033).
+  // Opening the step shows its control and never runs it.
+  const offer = page.getByRole("dialog", { name: "Prepare the batch" });
+  await expect(offer).toBeVisible();
+  await offer.getByRole("button", { name: "Open the step" }).click();
+  await expect(offer).toBeHidden();
+  await expect(page.getByRole("button", { name: "Prepare batch" })).toBeFocused();
+  await expect(page.getByText("State: uploaded")).toBeVisible();
+  // The card keeps the step after the dialog closes.
+  const nextStep = page.getByRole("region", { name: "Next step" });
+  await expect(
+    nextStep.getByRole("button", { name: "Prepare the batch" }),
+  ).toBeVisible();
+
   await page.getByRole("button", { name: "Prepare batch" }).click();
   await expect(page.getByText("State: prepared")).toBeVisible({
     timeout: 60_000,
@@ -83,8 +97,14 @@ test("an admin creates a collection, finance starts the batch, an admin approves
   ).toBeVisible();
 
   // The starter asks for approval. The staged result is fixed from here on.
-  await page.getByRole("button", { name: "Ask for approval" }).click();
+  await page
+    .getByRole("region", { name: "Review and approval" })
+    .getByRole("button", { name: "Ask for approval" })
+    .click();
   await expect(page.getByText("State: awaiting approval")).toBeVisible();
+  // The starter may not decide their own batch, so no step is offered to them.
+  await expect(nextStep).toContainText("No step is obvious right now.");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // The starter cannot decide their own batch, so they sign out and the admin signs in.
   await page.getByRole("button", { name: "Sign out" }).click();
@@ -92,6 +112,11 @@ test("an admin creates a collection, finance starts the batch, an admin approves
   await signIn(page, ADMIN, "Dev Admin");
   await page.goto(batchUrl);
   await expect(page.getByText("State: awaiting approval")).toBeVisible();
+  // The admin may decide it, so the card offers that step. A page load never opens the dialog.
+  await expect(
+    nextStep.getByRole("button", { name: "Decide the batch" }),
+  ).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: "Approve and apply" }).click();
   await expect(page.getByText("State: applied")).toBeVisible();
 
