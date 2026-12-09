@@ -6,6 +6,7 @@ and approving a batch makes it live.
 
 import uuid
 from collections.abc import Sequence
+from dataclasses import asdict
 from pathlib import PurePath
 from typing import Annotated, Any
 
@@ -30,6 +31,7 @@ from app.modules.knowledge.batches.publish import (
     staged_digest,
 )
 from app.modules.knowledge.batches.repository import BatchRepository, get_batch_repository
+from app.modules.knowledge.batches.steps import batch_step_rules
 from app.modules.knowledge.collections.service import (
     CollectionsService,
     CollectionView,
@@ -46,6 +48,7 @@ from app.modules.knowledge.rules import rule_out, rule_specs
 from app.modules.knowledge.schemas import (
     BatchFileOut,
     BatchIn,
+    BatchNextStepOut,
     BatchOut,
     KnowledgeBatchSummaryOut,
     KnowledgeEraseIn,
@@ -53,6 +56,7 @@ from app.modules.knowledge.schemas import (
 from app.shared.clock import Clock, get_clock
 from app.shared.errors import Conflict, NotFound, Unprocessable
 from app.shared.ids import new_id
+from app.shared.next_steps import offer
 
 
 class BatchesService:
@@ -112,7 +116,7 @@ class BatchesService:
             summary=f"Opened a {body.mode} batch for {collection.name}.",
         )
         await self._repository.commit()
-        return await self._batch_out(batch)
+        return await self._batch_out(batch, actor)
 
     async def list_batches(
         self, collection_id: uuid.UUID | None, state: str | None
@@ -132,8 +136,8 @@ class BatchesService:
             for row in rows
         ]
 
-    async def get_batch(self, batch_id: uuid.UUID) -> BatchOut:
-        return await self._batch_out(await self._batch(batch_id))
+    async def get_batch(self, actor: CurrentPerson, batch_id: uuid.UUID) -> BatchOut:
+        return await self._batch_out(await self._batch(batch_id), actor)
 
     async def upload_file(
         self,
@@ -187,7 +191,7 @@ class BatchesService:
         )
         await self._repository.commit()
         await self._queue.enqueue_prepare(batch.id)
-        return await self._batch_out(batch)
+        return await self._batch_out(batch, actor)
 
     async def require_prepared(self, batch_id: uuid.UUID) -> None:
         """Refuse unless the batch is prepared. Preview search reads only prepared batches."""
@@ -237,7 +241,7 @@ class BatchesService:
             ),
         )
         await self._repository.commit()
-        return await self._batch_out(batch)
+        return await self._batch_out(batch, actor)
 
     async def approve_batch(
         self, actor: CurrentPerson, batch_id: uuid.UUID, reason: str | None
@@ -259,7 +263,7 @@ class BatchesService:
         await self._decide(batch, actor, Outcome.APPROVED, reason)
         await self._publish(batch, collection, files, chunks, actor)
         await self._repository.commit()
-        return await self._batch_out(batch)
+        return await self._batch_out(batch, actor)
 
     async def reject_batch(
         self, actor: CurrentPerson, batch_id: uuid.UUID, reason: str | None
@@ -277,7 +281,7 @@ class BatchesService:
             summary=f"Rejected the batch: {(reason or '').strip()}",
         )
         await self._repository.commit()
-        return await self._batch_out(batch)
+        return await self._batch_out(batch, actor)
 
     async def cancel_batch(
         self, actor: CurrentPerson, batch_id: uuid.UUID, reason: str | None
@@ -301,7 +305,7 @@ class BatchesService:
             summary="Cancelled the batch.",
         )
         await self._repository.commit()
-        return await self._batch_out(batch)
+        return await self._batch_out(batch, actor)
 
     async def undo_batch(self, actor: CurrentPerson, batch_id: uuid.UUID) -> BatchOut:
         """Put the live state back to what it was before this batch was applied."""
@@ -344,7 +348,7 @@ class BatchesService:
             summary=f"Undid the batch on {collection.name}.",
         )
         await self._repository.commit()
-        return await self._batch_out(batch)
+        return await self._batch_out(batch, actor)
 
     async def erase_document(
         self, actor: CurrentPerson, collection_id: uuid.UUID, body: KnowledgeEraseIn
@@ -447,8 +451,9 @@ class BatchesService:
     async def _batch_has_files(self, batch_id: uuid.UUID) -> bool:
         return bool(await self._repository.batch_files(batch_id))
 
-    async def _batch_out(self, batch: ImportBatch) -> BatchOut:
+    async def _batch_out(self, batch: ImportBatch, actor: CurrentPerson) -> BatchOut:
         files = await self._repository.batch_files(batch.id)
+        next_steps = await self._next_steps(batch, actor, has_files=bool(files))
         return BatchOut(
             id=batch.id,
             collection_id=batch.collection_id,
@@ -467,7 +472,28 @@ class BatchesService:
             applied_at=batch.applied_at,
             undone_at=batch.undone_at,
             files=[_file_out(row) for row in files],
+            next_steps=next_steps,
         )
+
+    async def _next_steps(
+        self, batch: ImportBatch, actor: CurrentPerson, *, has_files: bool
+    ) -> list[BatchNextStepOut]:
+        """The steps this person is offered next, from the batch's state and their scope."""
+        may_decide = False
+        decider = "knowledge.batch.decide" in actor.permissions | actor.person_only
+        if (
+            decider
+            and batch.state == BatchState.AWAITING_APPROVAL
+            and batch.approval_run_id is not None
+        ):
+            approver = Approver(id=actor.id, roles=actor.roles, department_id=actor.department_id)
+            may_decide = await self._approvals.may_decide(batch.approval_run_id, approver)
+        rules = batch_step_rules(batch.state, has_files=has_files, may_decide=may_decide)
+        # Validating the dataclass checks each kind and need against the closed set in the schema.
+        return [
+            BatchNextStepOut.model_validate(asdict(step))
+            for step in offer(rules, actor, {"batch_id": str(batch.id)})
+        ]
 
 
 def _payload(

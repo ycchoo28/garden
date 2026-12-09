@@ -59,6 +59,29 @@ export const zBatchFileOut = z.object({
 });
 
 /**
+ * BatchNextStepOut
+ *
+ * A step the server offers next for a batch (ADR 0033). It is advice, not a permit.
+ *
+ * Act on `kind`, `operation` and `arguments`. `label` and `reason` are for display only.
+ */
+export const zBatchNextStepOut = z.object({
+    arguments: z.record(z.string(), z.string()),
+    critical: z.boolean(),
+    kind: z.enum([
+        'upload_file',
+        'prepare',
+        'submit',
+        'approve'
+    ]),
+    label: z.string(),
+    needs: z.array(z.literal('file')).max(1),
+    operation: z.string(),
+    person_only: z.boolean(),
+    reason: z.string()
+});
+
+/**
  * BudgetLineOut
  */
 export const zBudgetLineOut = z.object({
@@ -207,6 +230,7 @@ export const zBatchOut = z.object({
     files: z.array(zBatchFileOut),
     id: z.uuid(),
     mode: z.string(),
+    next_steps: z.array(zBatchNextStepOut).max(4),
     prepared_at: z.iso.datetime().nullable(),
     report: z.record(z.string(), z.unknown()),
     risk: z.array(z.string()),

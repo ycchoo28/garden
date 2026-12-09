@@ -14,6 +14,7 @@ from app.core.agent import ConfirmAction, confirm_agent_action
 from app.core.users import CurrentPerson, require
 from app.modules.knowledge.batches.service import BatchesService, get_batches_service
 from app.modules.knowledge.schemas import (
+    BATCH_STEP_LISTS,
     BatchFileOut,
     BatchIn,
     BatchOut,
@@ -36,6 +37,7 @@ router = APIRouter()
         "knowledge.batch.create",
         "Open an import batch for a collection. One may be open at a time.",
         confirm=False,
+        collections=BATCH_STEP_LISTS,
     ),
 )
 async def create_batch(
@@ -70,16 +72,17 @@ async def list_batches(
     response_model=BatchOut,
     **op(
         "knowledge.batch.read",
-        "Read an import batch, its files and its preparation report.",
+        "Read an import batch, its files, its preparation report and the steps offered next.",
         confirm=False,
+        collections=BATCH_STEP_LISTS,
     ),
 )
 async def read_batch(
     batch_id: uuid.UUID,
-    _person: Annotated[CurrentPerson, require("knowledge.batch.prepare")],
+    person: Annotated[CurrentPerson, require("knowledge.batch.prepare")],
     service: Annotated[BatchesService, Depends(get_batches_service)],
 ) -> BatchOut:
-    return await service.get_batch(batch_id)
+    return await service.get_batch(person, batch_id)
 
 
 @router.post(
@@ -118,6 +121,7 @@ async def upload_file(
         "knowledge.batch.prepare",
         "Start preparing a batch in the background: parse, chunk and embed its files.",
         confirm=False,
+        collections=BATCH_STEP_LISTS,
     ),
 )
 async def prepare_batch(
@@ -135,6 +139,7 @@ async def prepare_batch(
         "knowledge.batch.submit",
         "Ask for approval to apply a prepared batch. The staged result is fixed from this point.",
         confirm=False,
+        collections=BATCH_STEP_LISTS,
     ),
 )
 async def submit_batch(
@@ -153,6 +158,7 @@ async def submit_batch(
         "Approve a batch waiting for approval, which applies it live. Only a person may do this.",
         tool=False,
         confirm=False,
+        collections=BATCH_STEP_LISTS,
     ),
 )
 async def approve_batch(
@@ -172,6 +178,7 @@ async def approve_batch(
         "Reject a batch waiting for approval, with a reason. Only a person may do this.",
         tool=False,
         confirm=False,
+        collections=BATCH_STEP_LISTS,
     ),
 )
 async def reject_batch(
@@ -190,6 +197,7 @@ async def reject_batch(
         "knowledge.batch.cancel",
         "Cancel a batch that is still open. A request waiting for approval is withdrawn too.",
         confirm=False,
+        collections=BATCH_STEP_LISTS,
     ),
 )
 async def cancel_batch(
@@ -209,6 +217,7 @@ async def cancel_batch(
         "Undo an applied batch, restoring the live documents and access rules it replaced. "
         "The person confirms this first.",
         confirm=True,
+        collections=BATCH_STEP_LISTS,
     ),
 )
 async def undo_batch(

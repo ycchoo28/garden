@@ -55,7 +55,8 @@ The server sends the steps as `next_steps`; the screen never works them out.
 - Remember "Later" in the browser for that record and `kind`, and forget it when the step's state changes.
 - The page that manages the record shows the whole list in a `SectionCard` named "Next step", with one button per step.
 
-The shared dialog and card are built with the first module that returns `next_steps`.
+The shared `NextStepDialog` and `NextStepCard` in `frontend/src/shared/ui` do this, with `stepToOffer` and `rememberLater` for the one-step rule and "Later".
+The knowledge batch page is the first to use them.
 
 ## Checks
 

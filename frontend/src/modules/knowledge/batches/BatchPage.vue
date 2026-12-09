@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 
 import {
   knowledgeBatchApproveMutation,
@@ -16,7 +16,15 @@ import {
   usersSelfReadOptions,
 } from '../../../api/generated/@tanstack/vue-query.gen';
 import { problemMessage } from '../../../shared/problem';
-import { PageHeader, SectionCard } from '../../../shared/ui';
+import {
+  type NextStep,
+  NextStepCard,
+  NextStepDialog,
+  PageHeader,
+  rememberLater,
+  SectionCard,
+  stepToOffer,
+} from '../../../shared/ui';
 
 const props = defineProps<{ batchId: string }>();
 const queryClient = useQueryClient();
@@ -30,8 +38,39 @@ const batch = computed(() => batchQuery.data.value);
 const isUploading = computed(() => batch.value?.state === 'uploaded');
 const actionError = ref<string | null>(null);
 
-const refreshBatch = () =>
+const reloadBatch = () =>
   queryClient.invalidateQueries({ queryKey: knowledgeBatchReadQueryKey({ path: { batch_id: props.batchId } }) });
+
+// The next step comes from the server (ADR 0033). The dialog opens only right after the person's
+// own action, when the batch then offers exactly one step they did not put off with "Later".
+const offeredStep = ref<NextStep | null>(null);
+
+async function refreshBatch() {
+  await reloadBatch();
+  const current = batch.value;
+  offeredStep.value = current ? stepToOffer(localStorage, current.id, current.state, current.next_steps) : null;
+}
+
+function putOff(step: NextStep) {
+  if (batch.value) rememberLater(localStorage, batch.value.id, batch.value.state, step.kind);
+  offeredStep.value = null;
+}
+
+// Opening a step shows its control on this page. It never runs the step.
+const stepTargets: Record<string, string> = {
+  upload_file: 'batch-file',
+  prepare: 'batch-prepare',
+  submit: 'batch-submit',
+  approve: 'batch-decision-reason',
+};
+
+async function openStep(step: NextStep) {
+  offeredStep.value = null;
+  await nextTick();
+  const target = document.getElementById(stepTargets[step.kind] ?? '');
+  target?.scrollIntoView({ block: 'center' });
+  target?.focus();
+}
 
 const file = ref<File | null>(null);
 const translationGroup = ref('');
@@ -180,6 +219,12 @@ function undoBatch() {
     v-else-if="batch"
     class="grid gap-6 lg:grid-cols-2"
   >
+    <NextStepCard
+      :steps="batch.next_steps"
+      class="lg:col-span-2"
+      @open="openStep"
+    />
+
     <SectionCard
       title="Files"
       :description="`${batch.files.length} file(s) in this batch. Markdown, text and PDF are accepted.`"
@@ -224,6 +269,7 @@ function undoBatch() {
         <label class="block space-y-1">
           <span class="text-sm font-medium">File</span>
           <input
+            id="batch-file"
             type="file"
             name="file"
             accept=".md,.markdown,.txt,.pdf"
@@ -250,6 +296,7 @@ function undoBatch() {
       </form>
       <button
         v-if="isUploading"
+        id="batch-prepare"
         type="button"
         class="mt-4 rounded-lg bg-primary px-4 py-2 font-semibold text-primary-contrast"
         :disabled="batch.files.length === 0 || prepare.isPending.value"
@@ -345,6 +392,7 @@ function undoBatch() {
           <label class="block space-y-1">
             <span class="text-sm font-medium">Reason (required to reject)</span>
             <input
+              id="batch-decision-reason"
               v-model="decisionReason"
               name="decision_reason"
               maxlength="500"
@@ -374,6 +422,7 @@ function undoBatch() {
         <div class="flex flex-wrap gap-3">
           <button
             v-if="batch.state === 'prepared' && canSubmit"
+            id="batch-submit"
             type="button"
             class="rounded-lg bg-primary px-4 py-2 font-semibold text-primary-contrast"
             :disabled="submit.isPending.value"
@@ -490,4 +539,10 @@ function undoBatch() {
       </div>
     </SectionCard>
   </div>
+
+  <NextStepDialog
+    :step="offeredStep"
+    @open="openStep"
+    @later="putOff"
+  />
 </template>

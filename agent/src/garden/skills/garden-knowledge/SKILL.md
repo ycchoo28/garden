@@ -51,6 +51,18 @@ Each command below is the operation id as words, and the MCP tool name is the sa
 
 Batch states are `uploaded`, `preparing`, `prepared`, `awaiting_approval`, `applied`, `rejected`, `cancelled`, `failed` and `undone`.
 
+## Next steps
+
+A batch's read and the result of each batch operation carry `next_steps` (see the garden-basics skill).
+The kinds are:
+
+- `upload_file`: add a file with `knowledge.batch.upload`. It `needs` a file, so ask the person for its path.
+- `prepare`: start preparing with `knowledge.batch.prepare`.
+- `submit`: ask for approval with `knowledge.batch.submit`.
+- `approve`: decide the batch. It is `person_only` for an Agent login, so tell the person to decide it in the portal.
+
+While a batch is preparing, and for the person who asked for approval, the list is empty.
+
 ## Undo (critical, admin only)
 
 - `garden knowledge batch undo --batch-id <id> --json` (`knowledge.batch.undo`) restores the live documents and access rules the batch replaced.

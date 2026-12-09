@@ -840,7 +840,7 @@ export const knowledgeBatchReadQueryKey = (options: Options<KnowledgeBatchReadDa
 /**
  * Read Batch
  *
- * Read an import batch, its files and its preparation report.
+ * Read an import batch, its files, its preparation report and the steps offered next.
  */
 export const knowledgeBatchReadOptions = (options: Options<KnowledgeBatchReadData>) => queryOptions<KnowledgeBatchReadResponse, KnowledgeBatchReadError, KnowledgeBatchReadResponse, ReturnType<typeof knowledgeBatchReadQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {

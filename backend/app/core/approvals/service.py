@@ -166,6 +166,26 @@ class ApprovalService:
         await self._repo.flush()
         return await self._view_of_id(run_id)
 
+    async def may_decide(self, run_id: uuid.UUID, approver: Approver) -> bool:
+        """Whether this person may decide the run's current step now, by the separation rules.
+
+        It is advice for showing the step, such as a module's next steps. `decide` checks again.
+        """
+        view = await self._view_of_id(run_id)
+        step = view.current
+        if view.state is not RunState.PENDING or step is None:
+            return False
+        return (
+            refusal_for(
+                step,
+                approver,
+                started_by=view.started_by,
+                subject_department_id=view.subject_department_id,
+                earlier_deciders=view.deciders,
+            )
+            is None
+        )
+
     async def cancel(
         self, *, run_id: uuid.UUID, actor_id: uuid.UUID, reason: str | None
     ) -> RunView:

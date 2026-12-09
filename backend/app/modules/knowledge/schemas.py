@@ -9,6 +9,8 @@ from typing import Any, Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.shared.paging import Bounded
+
 # The roles a collection rule may name. Only roles that exist in the portal can grant reading.
 ASSIGNABLE_ROLES: frozenset[str] = frozenset({"employee", "manager", "finance", "admin"})
 
@@ -72,6 +74,33 @@ class BatchFileOut(BaseModel):
     language: str | None
 
 
+# The lists inside a batch's `next_steps`, declared for every route that returns a batch (ADR 0035).
+NEXT_STEPS = Bounded(
+    cap=4, reason="At most one step of each kind, and the kinds are a closed set of four."
+)
+STEP_NEEDS = Bounded(cap=1, reason="The only input a batch step needs is a file.")
+BATCH_STEP_LISTS: dict[str, Bounded] = {
+    "$.next_steps": NEXT_STEPS,
+    "$.next_steps[].needs": STEP_NEEDS,
+}
+
+
+class BatchNextStepOut(BaseModel):
+    """A step the server offers next for a batch (ADR 0033). It is advice, not a permit.
+
+    Act on `kind`, `operation` and `arguments`. `label` and `reason` are for display only.
+    """
+
+    kind: Literal["upload_file", "prepare", "submit", "approve"]
+    operation: str
+    arguments: dict[str, str]
+    label: str
+    reason: str
+    critical: bool
+    person_only: bool
+    needs: list[Literal["file"]] = Field(max_length=STEP_NEEDS.cap)
+
+
 class BatchOut(BaseModel):
     id: uuid.UUID
     collection_id: uuid.UUID
@@ -86,6 +115,8 @@ class BatchOut(BaseModel):
     applied_at: datetime | None
     undone_at: datetime | None
     files: list[BatchFileOut]
+    # Ordered, and empty when no step is obvious. Empty does not mean the work is done.
+    next_steps: list[BatchNextStepOut] = Field(max_length=NEXT_STEPS.cap)
 
 
 class KnowledgeBatchSummaryOut(BaseModel):
