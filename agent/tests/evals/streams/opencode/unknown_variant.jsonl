@@ -1,0 +1,3 @@
+{"type": "eval.mcp", "servers": []}
+{"type":"error","timestamp":1796766291990,"sessionID":"ses_da86228c2ffeq1Bgq9ebAnnrG9","error":{"type":"provider.no-route","message":"Variant unavailable for scripted/scripted-model: nope"}}
+{"type": "eval.sessions", "sessions": [{"parentID": null, "outcome": "failed", "cost": 0, "tokens": {"input": 0, "output": 0, "reasoning": 0, "cache": {"read": 0, "write": 0}}}]}

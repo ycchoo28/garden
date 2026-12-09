@@ -12,14 +12,15 @@ just agent-eval --reference --fake-embedding
 ```
 
 Reference mode requires each selected task to provide both `perfect` and `wrong` solutions, which run against the same Garden tools and real trial API used by model runs.
-Each attempt gets a fresh clone of the seeded template database, an API process and a sealed dsh home and workspace.
+Each attempt gets a fresh clone of the seeded template database, an API process and a sealed home and workspace.
 The fake embedder is deterministic, runs on an isolated loopback port and does not download a model.
 Without `--fake-embedding`, a knowledge run reuses the configured embedding service or starts it with `just embedding-up` if it must download the pinned model.
 Use `--no-embedding` to skip selected knowledge tasks that require embeddings.
 Use `--task <id>` to select a task, or repeat the option to select several.
 Use `--keep-failed` to retain failed trial databases for inspection.
 
-The default mode runs real models through the Garden gateway.
+The default mode runs real models in an agent harness, named with `--harness`.
+The default harness, `dsh`, calls its models through the Garden gateway.
 Set `GARDEN_EVAL_UPSTREAM_URL` and the comma-separated `GARDEN_EVAL_MODELS`, and set `GARDEN_EVAL_UPSTREAM_KEY` when the upstream requires it.
 Use `--model <id>` to select one configured model, `--repeat <n>` to change the default three trials per task and model, or `--jobs <n>` to change the default concurrency limit of two.
 
@@ -28,6 +29,16 @@ OpenObserve receives trial records and traces when its local service is availabl
 Both `just agent-eval` and `just eval-ui` start OpenObserve and apply the checked-in stream schemas, dashboards and generated task catalog automatically; run `just eval-dashboards` to refresh them directly.
 The regression alert is also applied when `GARDEN_OPENOBSERVE_ALERT_DESTINATION` names an existing OpenObserve notification destination.
 Stop the service with `just eval-down`; its named data volume and generated password file remain available for the next run.
+
+## Add a harness
+
+A harness is one adapter in [`harnesses/`](harnesses), registered in [`harnesses/__init__.py`](harnesses/__init__.py).
+The adapter implements the `Harness` protocol in [`harnesses/base.py`](harnesses/base.py): its prerequisites and models, the configuration and command for one trial, and a parser from its event stream to normalized events.
+The process group, budgets, loop findings, output capture and cleanup are shared in [`harnesses/process.py`](harnesses/process.py), so an adapter has none of them.
+Nothing outside the registry may branch on a harness name.
+
+A native harness subclasses `NativeHarness` in `harnesses/native.py`, which gives it the eval login, the sandbox, the isolation check and Garden's MCP server.
+The adapter adds its model ID check, its command line and generated config (`turn`), its login flow and its event parser, and joins `LOGIN_HARNESSES`.
 
 ## Add a task
 
@@ -51,7 +62,7 @@ The [`registry.py`](registry.py) module combines the registered tasks and suppli
 Prompt and harness standards (enforced by [`test_eval_standards.py`](test_eval_standards.py)):
 - Write prompts as natural first-person user requests. Do not add third-person prefixes such as `Marcus asks:`.
 - Include every required structured input (filenames, dates, amounts) in the prompt unless the task specifically evaluates discovering them.
-- Never inject `AGENTS.md` or task-specific rubric hints into `DSH_HOME` inside `model_harness.py`.
+- Never inject `AGENTS.md` or task-specific rubric hints into `DSH_HOME` inside a harness adapter or `workspace_files.py`.
 - Give each task a stable id and an `area` that groups related work in the dashboard.
 - Set `suite` to `capability` for a newly measured ability or `regression` for a known behavior being protected.
 
@@ -62,7 +73,7 @@ A task passes only when all of its grader results pass.
 
 Grader separation rules (enforced by [`test_eval_standards.py`](test_eval_standards.py)):
 - **State graders** verify persisted records through the trial API with a read-capable Agent login. Do not inspect free-text `answer` inside deterministic state graders, and do not grade exact free-text description prose when structured fields (amount, category, date, receipt hash) establish correctness.
-- **Natural-language answer graders** must use `AnswerJudgeGrader` (or `KnowledgeAnswerGrader`) from [`knowledge_grading.py`](knowledge_grading.py) with semantic `criteria` and a scripted `reference_judge` for CI. Do not write exact English substring lists to grade free-form replies; real model runs call the configured LLM judge (`GARDEN_EVAL_JUDGE_*` or the portal default model) and a judge result of `unknown` fails the trial.
+- **Natural-language answer graders** must use `AnswerJudgeGrader` (or `KnowledgeAnswerGrader`) from [`knowledge_grading.py`](knowledge_grading.py) with semantic `criteria` and a scripted `reference_judge` for CI. Do not write exact English substring lists to grade free-form replies; real model runs call the run's independent judge (see [the judge settings](../../../docs/agent-evals.md#the-judge)) and a judge result of `unknown` fails the trial.
 - Add paraphrase unit tests proving the `reference_judge` accepts natural phrasings (including punctuation/synonyms) and rejects the `wrong` reference reply.
 
 Put state graders beside their task domain in [`grading.py`](grading.py) or the matching suite module, and add focused positive and negative grader tests.
