@@ -1,7 +1,7 @@
 # Agent eval design and views
 
 Garden's evals test whether an agent completes a user task through the real Garden API, with the right state and boundaries.
-The eval runner lives under [`agent/tests/evals/`](../agent/tests/evals/README.md), and its decisions are recorded in [ADR 0029](adr/0029-own-agent-eval-system.md), [ADR 0030](adr/0030-agent-trace-contract.md), [ADR 0031](adr/0031-openobserve-for-evals-and-agent-telemetry.md) and [ADR 0034](adr/0034-agent-evals-run-in-several-harnesses.md).
+The eval runner lives under [`agent/evals/`](../agent/evals/README.md), and its decisions are recorded in [ADR 0029](adr/0029-own-agent-eval-system.md), [ADR 0030](adr/0030-agent-trace-contract.md), [ADR 0031](adr/0031-openobserve-for-evals-and-agent-telemetry.md) and [ADR 0034](adr/0034-agent-evals-run-in-several-harnesses.md).
 
 ## Design
 
@@ -35,7 +35,7 @@ The trial database is disposable and separate from the developer database.
 
 ## The trial world
 
-A task declares what its world holds before the agent starts (`setup`) and what happens while it works (`during`), and its fixtures act through the real API as named people ([ADR 0036](adr/0036-eval-fixtures-act-as-people.md), [how to write them](../agent/tests/evals/README.md#set-up-a-tasks-world)).
+A task declares what its world holds before the agent starts (`setup`) and what happens while it works (`during`), and its fixtures act through the real API as named people ([ADR 0036](adr/0036-eval-fixtures-act-as-people.md), [how to write them](../agent/evals/README.md#set-up-a-tasks-world)).
 The agent's MCP server talks to a proxy that the runner owns, in every harness and in reference mode.
 The proxy runs a trigger, or has the asking person answer a confirmation, after the API has answered and before the agent sees the answer.
 dsh's model requests go to the trial API directly.
@@ -216,7 +216,7 @@ The shared background service of your everyday OpenCode is never used.
 
 The trial does not use `opencode run --standalone`, although that also means a private server.
 It sends the first model request before the MCP servers have connected, so the agent would have no Garden tools.
-`agent/tests/evals/harnesses/opencode_turn.py` starts the server, waits for Garden's tools and only then sends the prompt.
+`agent/evals/harnesses/opencode_turn.py` starts the server, waits for Garden's tools and only then sends the prompt.
 If they never connect, the model is not asked and the trial is an infrastructure error.
 
 - **Model and effort:** `--model` is OpenCode's own `provider/model`, for a provider the eval login covers. `--effort` is the name of one of the model's variants, and OpenCode refuses one the model does not have.

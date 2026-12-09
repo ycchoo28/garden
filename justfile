@@ -212,7 +212,7 @@ agent-build:
 
 # The installer run unattended against the fake portal: the zipapp, login and dsh patch. Needs no network.
 agent-install-test:
-    cd agent && uv run pytest tests/test_install.py -q
+    cd agent && uv run pytest tests/unit/install/test_install.py -q
 
 # Build the dsh bundles: agent/dist/dsh-bundle.tar.gz for linux x86_64 (build it on that platform) and
 # agent/dist/dsh-bundle-windows-x64.tar.gz for Windows x64. Needs Node.js, npm and network access to the npm registry.
@@ -315,7 +315,7 @@ agent-eval *args:
         echo "OpenObserve could not start; continuing without its local OTLP endpoint. Trial records remain in the JSON summary." >&2
     fi
     status=0
-    (cd agent && uv run python -m tests.evals.run {{args}}) || status=$?
+    (cd agent && uv run python -m evals.run {{args}}) || status=$?
     # Re-apply so the dashboard opens on the run that just finished.
     sleep 5
     just eval-dashboards >/dev/null 2>&1 || true
@@ -323,7 +323,7 @@ agent-eval *args:
 
 # Create the eval login of a native harness (claude, codex, agy, opencode), kept outside the repository.
 agent-eval-login *args:
-    cd agent && uv run python -m tests.evals.login {{args}}
+    cd agent && uv run python -m evals.running.login {{args}}
 
 # Backend tests against the real Postgres in Compose, in a separate *_test database.
 # CI runs this against the Postgres that `just up` starts in the same job.

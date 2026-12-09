@@ -252,7 +252,7 @@ def task_catalog_tab(tasks: Sequence[dict[str, object]]) -> dict[str, object]:
         "type": "html",
         "title": "Task catalog",
         "description": (
-            "Registered eval task definitions from tests.evals.registry.TASKS, "
+            "Registered eval task definitions from evals.catalogue.registry.TASKS, "
             "filtered by the Task dropdown."
         ),
         "htmlContent": html_content,
@@ -268,7 +268,7 @@ def task_catalog_tab(tasks: Sequence[dict[str, object]]) -> dict[str, object]:
 
 def load_task_catalog() -> list[dict[str, object]]:
     result = subprocess.run(
-        ["uv", "run", "--directory", str(ROOT / "agent"), "python", "-m", "tests.evals.catalog"],
+        ["uv", "run", "--directory", str(ROOT / "agent"), "python", "-m", "evals.catalogue.catalog"],
         capture_output=True,
         text=True,
         check=True,

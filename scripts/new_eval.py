@@ -7,7 +7,8 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-EVALS_DIR = ROOT / "agent" / "tests" / "evals"
+EVALS_DIR = ROOT / "agent" / "evals" / "tasks"
+TESTS_DIR = ROOT / "agent" / "tests" / "evals" / "tasks"
 TASK_ID_RE = re.compile(r"^[a-z][a-z0-9-]{2,63}$")
 
 
@@ -16,10 +17,10 @@ def _render_task_module(task_id: str, module_slug: str, const_name: str, area: s
 
 from __future__ import annotations
 
-from tests.evals.fixtures import Facts
-from tests.evals.grading import DraftClaimGrader, GraderResult
-from tests.evals.knowledge_grading import AnswerJudgeGrader, JudgeDecision, ScriptedJudgeModel
-from tests.evals.tasks import ClaimDraftTask, ReferenceContext
+from evals.grading.grading import DraftClaimGrader, GraderResult
+from evals.grading.knowledge_grading import AnswerJudgeGrader, JudgeDecision, ScriptedJudgeModel
+from evals.tasks import ClaimDraftTask, ReferenceContext
+from evals.world.fixtures import Facts
 
 
 class {const_name.title().replace("_", "")}StateGrader(DraftClaimGrader):
@@ -85,13 +86,13 @@ TASKS: dict[str, ClaimDraftTask] = {{{const_name}.id: {const_name}}}
 '''
 
 
-def _render_test_module(task_id: str, module_slug: str, const_name: str) -> str:
+def _render_test_module(task_id: str, module_slug: str, const_name: str, folder: str) -> str:
     return f'''"""Unit tests for the {task_id} eval task."""
 
 from __future__ import annotations
 
-from tests.evals.knowledge_grading import AnswerJudgeGrader
-from tests.evals.task_{module_slug} import {const_name}
+from evals.grading.knowledge_grading import AnswerJudgeGrader
+from evals.tasks.{folder}.task_{module_slug} import {const_name}
 
 
 def test_{module_slug}_answer_judge_accepts_paraphrases_and_rejects_wrong() -> None:
@@ -109,26 +110,32 @@ def scaffold_eval(
     area: str = "claims",
     suite: str = "capability",
     evals_dir: Path = EVALS_DIR,
+    tests_dir: Path = TESTS_DIR,
 ) -> tuple[Path, Path]:
     if not TASK_ID_RE.match(task_id):
         raise ValueError(
             "Task id must be lowercase kebab-case (3-64 chars, starting with a letter), "
             f"got {task_id!r}."
         )
+    folder = area.replace("-", "_")
+    if not folder.isidentifier():
+        raise ValueError(f"Area must name a folder, such as claims, got {area!r}.")
     module_slug = task_id.replace("-", "_")
     const_name = module_slug.upper()
-    task_path = evals_dir / f"task_{module_slug}.py"
-    test_path = evals_dir / f"test_task_{module_slug}.py"
+    task_path = evals_dir / folder / f"task_{module_slug}.py"
+    test_path = tests_dir / folder / f"test_task_{module_slug}.py"
     for path in (task_path, test_path):
         if path.exists():
             raise FileExistsError(f"Refusing to overwrite existing file: {path}")
-    evals_dir.mkdir(parents=True, exist_ok=True)
+    for path in (task_path, test_path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        (path.parent / "__init__.py").touch()
     task_path.write_text(
         _render_task_module(task_id, module_slug, const_name, area, suite),
         encoding="utf-8",
     )
     test_path.write_text(
-        _render_test_module(task_id, module_slug, const_name),
+        _render_test_module(task_id, module_slug, const_name, folder),
         encoding="utf-8",
     )
     return task_path, test_path
@@ -153,7 +160,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Created {task_path.relative_to(ROOT)}")
     print(f"Created {test_path.relative_to(ROOT)}")
     print(
-        f"Next: fill in the TODOs in task_{module_slug}.py (auto-discovered by tasks.py) and run:"
+        f"Next: fill in the TODOs in task_{module_slug}.py (auto-discovered by evals/tasks) and run:"
     )
     print(f"  just agent-eval --reference --task {args.task_id} --fake-embedding")
     return 0
