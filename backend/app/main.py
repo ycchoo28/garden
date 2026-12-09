@@ -12,7 +12,9 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
 from app.composition import MODULES, PORTS, InstalledModule, check_paged_sorts
+from app.config import get_settings
 from app.core.users import ROLE_NAMES, advertise_permissions
+from app.eval_clock import install_eval_clock
 from app.shared.contract import install_contract_headers
 from app.shared.errors import PROBLEM_RESPONSES, install_problem_handlers
 from app.shared.jobs import app as jobs
@@ -91,6 +93,8 @@ def create_app(modules: tuple[InstalledModule, ...] = MODULES) -> FastAPI:
         app.include_router(installed.router)
     for placeholder, provider in PORTS:
         app.dependency_overrides[placeholder] = provider
+    if get_settings().eval_clock:
+        install_eval_clock(app)
     return app
 
 

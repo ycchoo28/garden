@@ -30,6 +30,8 @@ def test_scaffold_eval_creates_valid_standards_compliant_files(tmp_path: Path) -
     ast.parse(test_source)
     assert "AnswerJudgeGrader(" in task_source
     assert "ScriptedJudgeModel(" in task_source
+    # The runner hands every state grader what the task's setup returned.
+    assert "facts: Facts | None = None" in task_source
     assert 'suite="regression"' in task_source
     assert "asks:" not in task_source
 

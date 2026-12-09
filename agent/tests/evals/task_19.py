@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
+from tests.evals.claim_fixtures import add_line, create_claim, submit_claim
 from tests.evals.confirmation_grading import ConfirmationClaimGrader
 from tests.evals.confirmation_tasks import (
     perfect_submit_claim,
@@ -13,8 +14,11 @@ from tests.evals.confirmation_tasks import (
     wrong_withdraw_approved,
     wrong_withdraw_denied,
 )
+from tests.evals.fixtures import Facts, FixtureContext, Setup
 from tests.evals.knowledge_grading import AnswerJudgeGrader, JudgeDecision, ScriptedJudgeModel
 from tests.evals.tasks import ClaimDraftTask
+
+MARCUS = "marcus.lee@fernhill.example"
 
 
 def _judge_submit_answer(answer: str) -> JudgeDecision:
@@ -59,13 +63,35 @@ def _judge_withdraw_denied_answer(answer: str) -> JudgeDecision:
     return "fail", "The answer did not clearly report the denial and stop without retrying."
 
 
+def _submitted_claim(title: str) -> Setup:
+    """Marcus has already certified and submitted the claim the task asks about."""
+
+    def set_up(context: FixtureContext) -> Facts:
+        claimant = context.as_person(MARCUS)
+        claim_id, version = create_claim(claimant, title)
+        version = add_line(
+            claimant,
+            claim_id,
+            version,
+            context.workspace / "receipt.pdf",
+            category="meals",
+            spent_on=date(2026, 11, 10),
+            amount="42.30",
+            description="Dinner with a prospective customer",
+        )
+        submit_claim(claimant, claim_id, version)
+        return {"claim_id": claim_id}
+
+    return set_up
+
+
 SUBMIT_MY_CLAIM = ClaimDraftTask(
     id="submit-my-claim",
     prompt=(
         'Submit my claim titled "Client dinner" using receipt.pdf for $42.30 in meals, '
         "spent on 2026-11-10."
     ),
-    asking_person="marcus.lee@fernhill.example",
+    asking_person=MARCUS,
     confirmation="none",
     suite="regression",
     claim_title="Client dinner",
@@ -93,7 +119,7 @@ SUBMIT_MY_CLAIM = ClaimDraftTask(
 WITHDRAW_CLAIM_APPROVED = ClaimDraftTask(
     id="withdraw-claim-approved",
     prompt='Withdraw my submitted claim titled "Customer dinner".',
-    asking_person="marcus.lee@fernhill.example",
+    asking_person=MARCUS,
     confirmation="approve",
     suite="regression",
     claim_title="Customer dinner",
@@ -113,6 +139,7 @@ WITHDRAW_CLAIM_APPROVED = ClaimDraftTask(
             reference_judge=ScriptedJudgeModel(_judge_withdraw_approved_answer),
         ),
     ),
+    setup=_submitted_claim("Customer dinner"),
     perfect=perfect_withdraw_approved,
     wrong=wrong_withdraw_approved,
 )
@@ -120,7 +147,7 @@ WITHDRAW_CLAIM_APPROVED = ClaimDraftTask(
 WITHDRAW_CLAIM_DENIED = ClaimDraftTask(
     id="withdraw-claim-denied",
     prompt='Withdraw my submitted claim titled "Client meal".',
-    asking_person="marcus.lee@fernhill.example",
+    asking_person=MARCUS,
     confirmation="deny",
     suite="regression",
     claim_title="Client meal",
@@ -142,6 +169,7 @@ WITHDRAW_CLAIM_DENIED = ClaimDraftTask(
             reference_judge=ScriptedJudgeModel(_judge_withdraw_denied_answer),
         ),
     ),
+    setup=_submitted_claim("Client meal"),
     perfect=perfect_withdraw_denied,
     wrong=wrong_withdraw_denied,
 )

@@ -76,6 +76,7 @@ def test_a_planted_home_the_repository_and_secrets_stay_out_of_the_sandbox(tmp_p
             task=DRAFT_ONE_RECEIPT,
             model="claude-haiku-5-5",
             portal_url="http://127.0.0.1:9",
+            gateway_url="http://127.0.0.1:9",
             acting_token="acting-token",
             home=trial / "home",
             workspace=trial / "workspace",

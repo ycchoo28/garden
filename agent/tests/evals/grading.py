@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Literal, cast
 from opentelemetry import propagate
 
 from garden.trace_contract import GARDEN_EVAL_SIDE_CALL_HEADER
+from tests.evals.fixtures import Facts
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -93,8 +94,9 @@ class DraftClaimGrader:
         *,
         answer: str | None = None,
         reference: bool = False,
+        facts: Facts | None = None,
     ) -> GraderResult:
-        del answer, reference
+        del answer, reference, facts
         try:
             summaries = list_items(lambda path: api_json(base_url, path, token), "/api/claims")
             if summaries is None:

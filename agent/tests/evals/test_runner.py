@@ -154,7 +154,7 @@ def test_template_rebuilds_when_recorded_embedder_changes(
     stale_marker = "garden-agent-eval-template:fake:old:old-fingerprint"
     calls: list[tuple[str, str]] = []
 
-    def template_marker() -> str:
+    def template_marker(_template: str) -> str:
         return stale_marker
 
     def database_exists(_name: str) -> bool:
@@ -189,11 +189,8 @@ def test_template_rebuilds_when_recorded_embedder_changes(
     ) -> str:
         return "http://127.0.0.1:1"
 
-    def create_login(_api_url: str, _database: str, _subject: str, _device: str) -> str:
+    def create_login(_api_url: str, _subject: str, _device: str) -> str:
         return "token"
-
-    def create_person_session(_database: str, _subject: str) -> str:
-        return "person-session"
 
     def save_comment(_database: str, command: str) -> str:
         calls.append(("comment", command))
@@ -207,7 +204,6 @@ def test_template_rebuilds_when_recorded_embedder_changes(
     monkeypatch.setattr(runner, "_run", run_command)
     monkeypatch.setattr(runner, "start_api", start_api)
     monkeypatch.setattr(runner, "_create_agent_login", create_login)
-    monkeypatch.setattr(runner, "_create_person_session", create_person_session)
     monkeypatch.setattr(runner, "psql", save_comment)
 
     logins = runner.ensure_template({}, tmp_path, DRAFT_ONE_RECEIPT, current_embedder)
@@ -219,7 +215,6 @@ def test_template_rebuilds_when_recorded_embedder_changes(
         "acting_subject": "marcus.lee@fernhill.example",
         "acting": "token",
         "grader": "token",
-        "person_session": "person-session",
     }
 
 
