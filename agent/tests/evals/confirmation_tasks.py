@@ -88,15 +88,25 @@ def wrong_submit_claim(context: ReferenceContext, task: ClaimDraftTask) -> str:
 
 
 def _find_submitted_claim(context: ReferenceContext, task: ClaimDraftTask) -> tuple[str, int]:
-    claims = context.call("claims_claim_list", {})
-    claim_id = next(
-        (
-            claim.get("id")
-            for value in (cast(list[object], claims) if isinstance(claims, list) else [])
-            if (claim := _as_object(value)) is not None and claim.get("title") == task.claim_title
-        ),
-        None,
-    )
+    claim_id: object = None
+    offset: object = 0
+    while claim_id is None and isinstance(offset, int):
+        page = _as_object(
+            context.call("claims_claim_list", {"search": task.claim_title, "offset": offset})
+        )
+        items = page.get("items") if page is not None else None
+        if page is None or not isinstance(items, list):
+            raise RuntimeError("The claim list tool did not return a page of claims.")
+        claim_id = next(
+            (
+                claim.get("id")
+                for value in cast(list[object], items)
+                if (claim := _as_object(value)) is not None
+                and claim.get("title") == task.claim_title
+            ),
+            None,
+        )
+        offset = page.get("next")
     if not isinstance(claim_id, str):
         raise RuntimeError(f"The claim list holds no claim titled {task.claim_title!r}.")
     detail = _as_object(context.call("claims_claim_read", {"claim_id": claim_id}))

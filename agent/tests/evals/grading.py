@@ -16,6 +16,8 @@ from garden.trace_contract import GARDEN_EVAL_SIDE_CALL_HEADER
 from tests.evals.fixtures import Facts
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from tests.evals.tasks import ClaimDraftTask
 
 
@@ -55,6 +57,30 @@ def api_json(base_url: str, path: str, token: str, *, side_call: str = "grader")
         raise RuntimeError(f"Could not read {path} through the trial API: {error}.") from error
 
 
+def list_items(read: Callable[[str], object], path: str) -> list[object] | None:
+    """Every item of an offset-paged list, so a grader never judges the first page alone.
+
+    `read` answers one path. The result is None when an answer is not a page.
+    """
+    items: list[object] = []
+    offset = 0
+    while True:
+        value = read(f"{path}?limit=100&offset={offset}")
+        if not isinstance(value, dict):
+            return None
+        page = cast(dict[str, object], value)
+        found, following = page.get("items"), page.get("next")
+        if not isinstance(found, list):
+            return None
+        items.extend(cast(list[object], found))
+        if following is None:
+            return items
+        # `next` must move forward, or the walk would never end.
+        if not isinstance(following, int) or following <= offset:
+            return None
+        offset = following
+
+
 class DraftClaimGrader:
     """Checks one matching draft claim line, uploaded receipt, expected fields and audit events."""
 
@@ -72,10 +98,9 @@ class DraftClaimGrader:
     ) -> GraderResult:
         del answer, reference, facts
         try:
-            summary_value = api_json(base_url, "/api/claims", token)
-            if not isinstance(summary_value, list):
-                return GraderResult(self.id, "fail", "The claims list was not a JSON list.")
-            summaries = cast(list[object], summary_value)
+            summaries = list_items(lambda path: api_json(base_url, path, token), "/api/claims")
+            if summaries is None:
+                return GraderResult(self.id, "fail", "The claims list was not a page of claims.")
             matches: list[JsonObject] = []
             for item in summaries:
                 summary = _as_object(item)

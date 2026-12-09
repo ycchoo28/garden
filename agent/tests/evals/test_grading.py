@@ -60,7 +60,7 @@ def test_draft_claim_grader_passes_one_draft_line_with_a_receipt(
             }
         ],
     }
-    responses: Iterator[object] = iter([[summary], detail])
+    responses: Iterator[object] = iter([{"items": [summary], "next": None}, detail])
 
     def fake_api_json(_base_url: str, _path: str, _token: str) -> object:
         return next(responses)
@@ -85,7 +85,7 @@ def test_draft_claim_grader_fails_when_the_receipt_line_is_missing(
         },
         "lines": [],
     }
-    responses: Iterator[object] = iter([[summary], detail])
+    responses: Iterator[object] = iter([{"items": [summary], "next": None}, detail])
 
     def fake_api_json(_base_url: str, _path: str, _token: str) -> object:
         return next(responses)

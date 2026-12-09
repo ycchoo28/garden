@@ -37,6 +37,15 @@ def claim_view_of(claim: Claim) -> ClaimView:
 
 
 @dataclass(frozen=True)
+class ClaimFilters:
+    """What narrows the claim list. `search` matches the title or the claimant's name."""
+
+    search: str | None = None
+    created_from: datetime | None = None
+    created_to: datetime | None = None
+
+
+@dataclass(frozen=True)
 class ClaimSummary:
     id: uuid.UUID
     title: str

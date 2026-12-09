@@ -11,6 +11,8 @@ Schema: `claims`. Tables: `claim` and `line`, both owned by the `drafting` featu
 ## Features
 
 - `drafting/` creates a claim, adds and voids its lines, submits and withdraws it, and reads the claims. Its repository is `drafting/repository.py`, and no other feature imports it.
+  The claim list is paged by offset, newest first, with a search and a created-date range ([ADR 0035](../../../../docs/adr/0035-every-list-declares-how-it-stays-small.md)).
+  A caller that needs every claim follows `next`.
 - `review/` lists the approval queue and decides a claim. It reads and versions the claim through `ClaimsService`, which returns a plain `ClaimView`, not through the repository.
 - `views.py`, `rules.py`, `models.py`, `ports.py`, `permissions.py` and `flows.py` stay at the module root, because both features use them.
   The status rules and the read models are shared, so they do not belong to one feature.

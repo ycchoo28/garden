@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, cast
 
 from tests.evals.fixtures import Facts
-from tests.evals.grading import DraftClaimGrader, GraderResult, api_json
+from tests.evals.grading import DraftClaimGrader, GraderResult, api_json, list_items
 
 if TYPE_CHECKING:
     from tests.evals.tasks import ClaimDraftTask
@@ -40,12 +40,12 @@ class ConfirmationClaimGrader(DraftClaimGrader):
     ) -> GraderResult:
         del answer, reference, facts
         try:
-            summaries_value = api_json(base_url, "/api/claims", token)
-            if not isinstance(summaries_value, list):
-                return GraderResult(self.id, "fail", "The claims list was not a JSON list.")
+            summaries = list_items(lambda path: api_json(base_url, path, token), "/api/claims")
+            if summaries is None:
+                return GraderResult(self.id, "fail", "The claims list was not a page of claims.")
             matches = [
                 summary
-                for item in cast(list[object], summaries_value)
+                for item in summaries
                 if (summary := _as_object(item)) is not None
                 and summary.get("title") == task.claim_title
             ]

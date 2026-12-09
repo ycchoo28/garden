@@ -87,6 +87,7 @@ It takes `limit` (25 by default, 100 at most) with `offset` or `cursor`, using `
 Filters combine with AND and apply before paging.
 The repository reads `limit + 1` rows, and `offset_page` or `cursor_page` makes the answer.
 `just new-module <name> --list` generates a working example with its test, and `core/audit/api.py` shows a cursor.
+`modules/claims/drafting/api.py` shows offset paging with filters, and its screen shows page numbers.
 
 **Growth** says why the list grows.
 

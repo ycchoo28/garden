@@ -1,5 +1,6 @@
 """Claims, through the API: drafting, submission, decisions, threshold, scope and agent limits."""
 
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 import pytest
@@ -11,8 +12,10 @@ from app.core.users import CurrentPerson, current_person
 from app.core.users.access import SESSION_COOKIE
 from app.core.users.service import UserService, get_user_service
 from app.modules.claims.ports import get_closed_months
+from app.shared.clock import get_clock
 from app.shared.request_login import VIA_AGENT, RequestLogin, current_request_login
 from tests.fakes import FakeIdentity
+from tests.paging import assert_pages_through
 from tests.support import sign_in
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
@@ -20,6 +23,14 @@ MARCUS = "marcus.lee@fernhill.example"  # design employee
 PRIYA = "priya.nair@fernhill.example"  # design manager
 LENA = "lena.fischer@fernhill.example"  # operations finance
 ADMIN = "dev.admin@fernhill.example"  # operations manager and admin
+
+
+class ClockFake:
+    def __init__(self) -> None:
+        self.time = datetime(2026, 10, 1, tzinfo=UTC)
+
+    def now(self) -> datetime:
+        return self.time
 
 
 class ClosedMonthsFake:
@@ -292,7 +303,7 @@ async def test_a_manager_sees_only_their_department_and_finance_sees_all(
     assert (await submit(client, operations)).status_code == 200
 
     await sign_in(client, identity, PRIYA)
-    priya = (await client.get("/api/claims")).json()
+    priya = (await client.get("/api/claims")).json()["items"]
     assert "Design brief" in [item["title"] for item in priya]
     assert "Operations brief" not in [item["title"] for item in priya]
     assert (await client.get(f"/api/claims/{design['claim']['id']}")).status_code == 200
@@ -300,7 +311,7 @@ async def test_a_manager_sees_only_their_department_and_finance_sees_all(
     assert hidden.status_code == 404
 
     await sign_in(client, identity, LENA)
-    finance = (await client.get("/api/claims")).json()
+    finance = (await client.get("/api/claims")).json()["items"]
     assert {"Design brief", "Operations brief"} <= {item["title"] for item in finance}
 
 
@@ -313,7 +324,7 @@ async def test_an_employee_sees_only_their_own_claims_and_cannot_decide(
     assert (await submit(client, claim)).status_code == 200
 
     await sign_in(client, identity, MARCUS)
-    assert (await client.get("/api/claims")).json() == []
+    assert (await client.get("/api/claims")).json()["total"] == 0
     assert (await client.get(f"/api/claims/{claim['claim']['id']}")).status_code == 404
     assert (await client.get("/api/claims/queue")).status_code == 403
 
@@ -523,3 +534,50 @@ async def test_approved_spend_counts_only_approved_claims_by_department_month_an
     assert rows[0].month == "2026-10"
     assert rows[0].category == "meals"
     assert str(rows[0].amount) == "80.00"
+
+
+@pytest.mark.asyncio
+async def test_the_claim_list_pages_through_what_the_filters_and_the_caller_allow(
+    client: AsyncClient, identity: FakeIdentity, app: FastAPI
+) -> None:
+    clock = ClockFake()
+    app.dependency_overrides[get_clock] = lambda: clock
+    # Minutes apart, so no session runs out of time while the clock moves.
+    step = timedelta(minutes=1)
+    start = clock.time
+
+    async def claim_at(title: str, steps: int) -> tuple[datetime, str]:
+        clock.time = start + steps * step
+        claim = await new_claim(client, title)
+        return clock.time, str(claim["claim"]["id"])
+
+    await sign_in(client, identity, MARCUS)
+    # Three claims tie on the time, so only the id can order them.
+    wanted = [await claim_at(f"Site visit {n}", at) for n, at in enumerate([1, 2, 2, 2, 3])]
+    _ = await claim_at("Team lunch", 2)  # left out by the search
+    _ = await claim_at("Site visit before the range", 0)
+    _ = await claim_at("Site visit after the range", 4)
+    await sign_in(client, identity, LENA)
+    hidden = await claim_at("Site visit from another department", 2)
+
+    in_range = {
+        "search": "site VISIT",
+        "created_from": (start + step).isoformat(),
+        "created_to": (start + 4 * step).isoformat(),
+    }
+
+    def newest_first(rows: list[tuple[datetime, str]]) -> list[str]:
+        return [claim_id for _, claim_id in sorted(rows, reverse=True)]
+
+    await sign_in(client, identity, PRIYA)
+    await assert_pages_through(client, "/api/claims", newest_first(wanted), params=in_range)
+
+    await sign_in(client, identity, LENA)
+    await assert_pages_through(
+        client, "/api/claims", newest_first([*wanted, hidden]), params=in_range
+    )
+
+    # The search also matches the claimant, and its wildcard characters are plain text.
+    by_name = (await client.get("/api/claims", params={"search": "lena"})).json()
+    assert [item["id"] for item in by_name["items"]] == [hidden[1]]
+    assert (await client.get("/api/claims", params={"search": "%"})).json()["total"] == 0

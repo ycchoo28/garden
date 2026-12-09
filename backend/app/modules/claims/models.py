@@ -8,7 +8,17 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Date, DateTime, ForeignKey, Integer, MetaData, Numeric, String, Text
+from sqlalchemy import (
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    MetaData,
+    Numeric,
+    String,
+    Text,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.shared.db import NAMING_CONVENTION
@@ -34,6 +44,10 @@ class Claim(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     # Optimistic lock. Every change to the claim moves it on, and a stale writer gets a 409.
     version: Mapped[int] = mapped_column(Integer, default=1)
+
+
+# The order the claim list is paged in.
+_ = Index("ix_claim_created_at_id", Claim.created_at.desc(), Claim.id.desc())
 
 
 class Line(Base):
