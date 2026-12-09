@@ -262,7 +262,10 @@ async def sign_out_cli_token(
 ) -> Response:
     login = current_request_login.get()
     if login is None or login.cli_login_id is None:
-        raise Forbidden("Only an Agent login ends with this call. Sign out in the browser instead.")
+        raise Forbidden(
+            "Only an Agent login ends with this call. Sign out in the browser instead.",
+            code="agent_login_only",
+        )
     await service.revoke_cli_login(person_id=person.id, login_id=login.cli_login_id)
     return Response(status_code=204)
 

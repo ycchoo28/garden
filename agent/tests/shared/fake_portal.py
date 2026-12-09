@@ -10,6 +10,7 @@ import re
 import threading
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -280,7 +281,8 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def _problem(self, status: int, title: str, **extra: Any) -> None:
-        self._send(status, {"title": title, "status": status, **extra}, problem=True)
+        code = extra.pop("code", HTTPStatus(status).name.lower())
+        self._send(status, {"title": title, "status": status, "code": code, **extra}, problem=True)
 
     def _body(self) -> dict[str, Any]:
         length = int(self.headers.get("Content-Length", "0") or 0)

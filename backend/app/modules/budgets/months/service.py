@@ -35,7 +35,7 @@ class MonthsService:
         """Close a month. Its claim lines can no longer change, and a closed month never reopens."""
         await self._repo.lock_months()
         if await self._repo.month_close(year_month) is not None:
-            raise Conflict(f"{year_month} is already closed.")
+            raise Conflict(f"{year_month} is already closed.", code="month_closed")
         close = MonthClose(
             year_month=year_month,
             closed_at=self._clock.now(),

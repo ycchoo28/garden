@@ -524,6 +524,7 @@ export const zPreviewOut = z.object({
  * The body of every error response. It matches what `_problem` emits.
  */
 export const zProblem = z.object({
+    code: z.string(),
     detail: z.string().nullish(),
     errors: z.array(zFieldError).nullish(),
     instance: z.string(),

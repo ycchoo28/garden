@@ -173,16 +173,19 @@ async def test_a_line_needs_a_known_receipt_a_fixed_category_and_a_positive_amou
     missing_receipt = await client.post(f"/api/claims/{claim['claim']['id']}/lines", json=base)
     assert missing_receipt.status_code == 422
     assert missing_receipt.headers["content-type"].startswith("application/problem+json")
+    assert missing_receipt.json()["code"] == "claim_receipt_required"
     bad_category = await client.post(
         f"/api/claims/{claim['claim']['id']}/lines",
         json={**base, "category": "yachts", "receipt_sha256": await receipt(client)},
     )
     assert bad_category.status_code == 422
+    assert bad_category.json()["code"] == "claim_category_unknown"
     zero = await client.post(
         f"/api/claims/{claim['claim']['id']}/lines",
         json={**base, "amount": "0", "receipt_sha256": await receipt(client)},
     )
     assert zero.status_code == 422
+    assert zero.json()["code"] == "validation_failed"
 
 
 @pytest.mark.asyncio

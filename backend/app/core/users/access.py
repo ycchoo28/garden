@@ -72,11 +72,16 @@ def require(permission: str) -> params.Depends:
         person: Annotated[CurrentPerson, Depends(current_person)],
     ) -> CurrentPerson:
         if permission not in person.permissions:
-            raise Forbidden(f"You need the {permission} permission for this.")
+            raise Forbidden(
+                f"You need the {permission} permission for this.", code="permission_missing"
+            )
         # A CLI login never holds a permission its declaration marks as person-only.
         login = current_request_login.get()
         if login is not None and login.via == VIA_AGENT and not _agent_allowed(request, permission):
-            raise Forbidden(f"Only a person can use {permission}. Ask the person to do this.")
+            raise Forbidden(
+                f"Only a person can use {permission}. Ask the person to do this.",
+                code="permission_person_only",
+            )
         return person
 
     _PERMISSION_OF[check] = permission

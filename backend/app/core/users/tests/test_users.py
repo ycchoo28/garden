@@ -62,6 +62,10 @@ async def test_anonymous_request_is_refused_as_problem(client: AsyncClient) -> N
     response = await client.get("/api/users/me")
     assert response.status_code == 401
     assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json()["code"] == "sign_in_required"
+    unknown = await client.get("/api/no-such-route")
+    assert unknown.status_code == 404
+    assert unknown.json()["code"] == "not_found"
 
 
 @pytest.mark.asyncio

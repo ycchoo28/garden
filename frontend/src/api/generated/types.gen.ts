@@ -1189,6 +1189,10 @@ export type PreviewOut = {
  */
 export type Problem = {
     /**
+     * Code
+     */
+    code: string;
+    /**
      * Detail
      */
     detail?: string | null;

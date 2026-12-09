@@ -27,7 +27,9 @@ class VarianceService:
         if not errors and first_month > last_month:
             errors.append(FieldError(field="from", message="From must not be after to."))
         if errors:
-            raise Unprocessable("The month range is not valid.", errors=errors)
+            raise Unprocessable(
+                "The month range is not valid.", errors=errors, code="month_range_invalid"
+            )
 
         rows = await self._repo.rows(
             first_month=first_month,
