@@ -145,6 +145,47 @@ def test_the_installed_patch_turns_off_dshs_vendor_session_telemetry(
     assert changes == [{"id": "session-telemetry-otel", "config": {"mode": "DISABLED"}}]
 
 
+def _garden_mcp_row(text: str) -> dict[str, object]:
+    rows = yaml.safe_load(text)[0]["insert"]
+    row: dict[str, object] = next(row for row in rows if row["id"] == "mcp-garden")
+    return row
+
+
+# A critical call waits up to the confirmation's ten minutes plus five seconds of grace.
+APPROVAL_WAIT_MS = 605_000
+
+
+def test_dsh_lets_a_garden_call_outlast_the_wait_for_approval(
+    portal: FakePortal, env: dict[str, str], tmp_path: Path
+) -> None:
+    store_token(env, portal.url, GOOD_TOKEN)
+    run_env = _env(env, tmp_path)
+    _dsh_home(run_env, tmp_path)
+
+    assert run_garden(run_env, "dsh-config").returncode == 0
+
+    text = (tmp_path / "dsh" / "cordis.patch.yml").read_text(encoding="utf-8")
+    config = _garden_mcp_row(text)["config"]
+    assert isinstance(config, dict)
+    # dsh cancels a call after 60 seconds unless the row says otherwise.
+    assert config["toolCallTimeoutMs"] > APPROVAL_WAIT_MS
+
+
+def test_a_template_installed_before_the_timeout_still_gets_it() -> None:
+    old = "\n".join(
+        line
+        for line in DSH_TEMPLATE.read_text(encoding="utf-8").splitlines()
+        if "toolCallTimeoutMs" not in line
+    )
+
+    text = dsh.render_patch(old, garden_command="garden", base_url="https://x/v1", model="m")
+
+    config = _garden_mcp_row(text)["config"]
+    assert isinstance(config, dict)
+    assert config["toolCallTimeoutMs"] > APPROVAL_WAIT_MS
+    assert config["transport"] == "stdio"
+
+
 @pytest.mark.parametrize("command", [("dsh", "hello"), ("dsh-config",)])
 def test_when_the_portal_cannot_be_reached_dsh_keeps_its_last_patch_and_says_so(
     portal: FakePortal, env: dict[str, str], tmp_path: Path, command: tuple[str, ...]
