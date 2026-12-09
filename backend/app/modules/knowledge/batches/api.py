@@ -10,7 +10,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Form, Query, UploadFile
 
 from app.config import Settings, get_settings
-from app.core.agent import confirm_agent_action
+from app.core.agent import ConfirmAction, confirm_agent_action
 from app.core.users import CurrentPerson, require
 from app.modules.knowledge.batches.service import BatchesService, get_batches_service
 from app.modules.knowledge.schemas import (
@@ -204,7 +204,6 @@ async def cancel_batch(
 @router.post(
     "/batches/{batch_id}/undo",
     response_model=BatchOut,
-    dependencies=[confirm_agent_action(UNDO_OPERATION)],
     **op(
         UNDO_OPERATION,
         "Undo an applied batch, restoring the live documents and access rules it replaced. "
@@ -215,8 +214,10 @@ async def cancel_batch(
 async def undo_batch(
     batch_id: uuid.UUID,
     person: Annotated[CurrentPerson, require("knowledge.batch.undo")],
+    confirm: Annotated[ConfirmAction, confirm_agent_action(UNDO_OPERATION)],
     service: Annotated[BatchesService, Depends(get_batches_service)],
 ) -> BatchOut:
+    await confirm()
     return await service.undo_batch(person, batch_id)
 
 

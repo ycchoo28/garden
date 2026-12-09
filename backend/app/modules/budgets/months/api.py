@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path
 
-from app.core.agent import confirm_agent_action
+from app.core.agent import ConfirmAction, confirm_agent_action
 from app.core.users import CurrentPerson, require
 from app.modules.budgets.months.schemas import CloseIn, MonthOut
 from app.modules.budgets.months.service import MonthsService, get_months_service
@@ -34,7 +34,6 @@ async def list_closed_months(
     "/months/{year_month}/close",
     status_code=201,
     response_model=MonthOut,
-    dependencies=[confirm_agent_action("budgets.month.close")],
     **op(
         "budgets.month.close",
         "Close a month with a reason. Afterwards no claim line for that month can be added or "
@@ -47,7 +46,9 @@ async def close_month(
     year_month: Annotated[str, Path(pattern=YEAR_MONTH_PATTERN)],
     body: CloseIn,
     person: Annotated[CurrentPerson, require("budgets.month.close")],
+    confirm: Annotated[ConfirmAction, confirm_agent_action("budgets.month.close")],
     service: Annotated[MonthsService, Depends(get_months_service)],
 ) -> MonthOut:
+    await confirm()
     close = await service.close_month(person, year_month=year_month, reason=body.reason)
     return MonthOut.of(close)

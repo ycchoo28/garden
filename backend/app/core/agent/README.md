@@ -16,7 +16,7 @@
 
 ## Interface
 
-Import from `app.core.agent` only: `router`, `ROLES`, `PERMISSIONS`, `confirm_agent_action`, `CONFIRMATION_HEADER` and `get_upstream_transport`, which tests use to pass a fake upstream.
+Import from `app.core.agent` only: `router`, `ROLES`, `PERMISSIONS`, `confirm_agent_action`, `ConfirmAction`, `CONFIRMATION_HEADER` and `get_upstream_transport`, which tests use to pass a fake upstream.
 
 - `GET /api/agent/manifest` (no sign-in): the files the installer fetches, each with its URL, size and SHA-256.
 - `GET /api/agent/downloads/{name}` (no sign-in): one public file, by plain file name.
@@ -33,7 +33,8 @@ Import from `app.core.agent` only: `router`, `ROLES`, `PERMISSIONS`, `confirm_ag
 - `POST /api/agent/model/v1/chat/completions` (`agent.model.use`): an OpenAI chat completion for a model on the allowlist, returning JSON or `text/event-stream` when `stream: true`.
 - `GET /api/agent/model/my-usage` (`agent.model_usage.view`): the caller's requests and tokens today, with the daily allowance.
 
-Critical routes declare `confirm_agent_action(...)` after their `require(...)`.
+Critical routes declare a `ConfirmAction` parameter with `confirm_agent_action(...)` and await it first in the handler.
+FastAPI has by then checked the sign-in, the permission and the request, so an invalid request answers 401, 403 or 422 and asks for no approval.
 Today these are the file delete, the claim withdrawal, the budget month close and the batch undo.
 A critical route answers 428 "Confirmation Required" to a CLI login until the person approves that exact call.
 The 428 names the confirmation id and a URL to open, which is `{public_url}/agent/confirmations/{id}` in the web app.
