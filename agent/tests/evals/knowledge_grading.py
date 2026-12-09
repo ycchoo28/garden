@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Callable
 from typing import Literal, Protocol, cast
 from urllib.error import HTTPError, URLError
@@ -23,6 +22,15 @@ class JudgeModel(Protocol):
     def complete(self, *, system_prompt: str, user_prompt: str) -> str: ...
 
 
+class JudgeUnavailable(RuntimeError):
+    """The judge gave no reply, which says nothing about the agent's answer."""
+
+    def __init__(self, message: str, *, stops_run: bool = False) -> None:
+        super().__init__(message)
+        # A refused login or an exhausted quota: no later trial can be judged either.
+        self.stops_run = stops_run
+
+
 class OpenAICompatibleJudge:
     """Ask a configured OpenAI-compatible chat model for one structured judgement."""
 
@@ -31,52 +39,10 @@ class OpenAICompatibleJudge:
         self._api_key = api_key
         self._model = model
 
-    @classmethod
-    def from_environment(
-        cls,
-        environ: dict[str, str] | None = None,
-        *,
-        default_base_url: str = "",
-        default_api_key: str = "",
-        default_model: str = "",
-    ) -> OpenAICompatibleJudge:
-        env = os.environ if environ is None else environ
-        base_url = env.get("GARDEN_EVAL_JUDGE_URL", "").strip() or default_base_url.strip()
-        api_key = env.get("GARDEN_EVAL_JUDGE_KEY", "").strip() or default_api_key.strip()
-        model = env.get("GARDEN_EVAL_JUDGE_MODEL", "").strip() or default_model.strip()
-        if not base_url or not api_key or not model:
-            raise RuntimeError(
-                "Set GARDEN_EVAL_JUDGE_URL, GARDEN_EVAL_JUDGE_KEY and "
-                "GARDEN_EVAL_JUDGE_MODEL to run a real knowledge judge."
-            )
-        return cls(base_url, api_key, model)
-
-    def _resolve_model(self) -> str:
-        if self._model != "default":
-            return self._model
-        request = Request(
-            f"{self._base_url}/models",
-            headers={
-                "Authorization": f"Bearer {self._api_key}",
-                "Accept": "application/json",
-                MODEL_SIDE_CALL_HEADER: "eval_grader",
-            },
-            method="GET",
-        )
-        try:
-            with urlopen(request, timeout=30) as response:
-                body = cast(dict[str, object], json.loads(response.read()))
-            default_id = body.get("default")
-            if isinstance(default_id, str) and default_id.strip():
-                return default_id.strip()
-        except (HTTPError, URLError, TimeoutError, json.JSONDecodeError):
-            pass
-        return self._model
-
     def complete(self, *, system_prompt: str, user_prompt: str) -> str:
         payload = json.dumps(
             {
-                "model": self._resolve_model(),
+                "model": self._model,
                 "messages": [
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
@@ -100,21 +66,25 @@ class OpenAICompatibleJudge:
             with urlopen(request, timeout=60) as response:
                 body = cast(dict[str, object], json.loads(response.read()))
         except HTTPError as error:
-            raise RuntimeError(f"The judge returned HTTP {error.code}.") from error
+            quota = b"insufficient_quota" in error.read(2000)
+            raise JudgeUnavailable(
+                f"The judge returned HTTP {error.code}.",
+                stops_run=quota or error.code in (401, 402, 403),
+            ) from error
         except (URLError, TimeoutError, json.JSONDecodeError) as error:
-            raise RuntimeError("The judge did not return a usable reply.") from error
+            raise JudgeUnavailable("The judge did not return a usable reply.") from error
 
         choices = body.get("choices")
         if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
-            raise RuntimeError("The judge response did not contain a chat completion.")
+            raise JudgeUnavailable("The judge response did not contain a chat completion.")
         choice = cast(dict[str, object], choices[0])
         message_value = choice.get("message")
         if not isinstance(message_value, dict):
-            raise RuntimeError("The judge response did not contain text.")
+            raise JudgeUnavailable("The judge response did not contain text.")
         message = cast(dict[str, object], message_value)
         content = message.get("content")
         if not isinstance(content, str):
-            raise RuntimeError("The judge response did not contain text.")
+            raise JudgeUnavailable("The judge response did not contain text.")
         return content
 
 
@@ -198,20 +168,20 @@ class AnswerJudgeGrader:
         if not criteria:
             return GraderResult(self.id, "unknown", "The task has no judge criteria.")
         user_prompt = f"Task: {task.id}\nCriteria:\n{criteria}\nCandidate answer:\n{answer}"
+        selected_judge = self._reference_judge if reference else judge
+        if selected_judge is None:
+            return GraderResult(self.id, "unknown", "No judge is configured.")
         try:
-            selected_judge = (
-                self._reference_judge if reference else judge
-            ) or OpenAICompatibleJudge.from_environment(
-                default_base_url=f"{_base_url.rstrip('/')}/api/agent/model/v1" if _base_url else "",
-                default_api_key=_token,
-                default_model="default",
-            )
             reply = selected_judge.complete(
                 system_prompt=self._system_prompt,
                 user_prompt=user_prompt,
             )
             verdict, reason = parse_judge_reply(reply)
             return GraderResult(self.id, verdict, reason)
+        except JudgeUnavailable as error:
+            return GraderResult(
+                self.id, "unknown", str(error), infrastructure=True, stops_run=error.stops_run
+            )
         except Exception:
             return GraderResult(self.id, "unknown", "The judge could not produce a verdict.")
 

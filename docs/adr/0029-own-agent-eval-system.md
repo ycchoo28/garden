@@ -1,6 +1,6 @@
 # 0029. Our own agent eval system
 
-Status: Accepted, 2026-11-13.
+Status: Accepted, 2026-11-13. Amended by [ADR 0034](0034-agent-evals-run-in-several-harnesses.md), which puts dsh behind a harness interface.
 
 ## Context
 

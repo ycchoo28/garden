@@ -604,7 +604,7 @@ def _trial_record(
         "tokens": 0,
         "gateway_tokens": 0,
         "duration_seconds": round(time.monotonic() - started, 3),
-        "dsh_exit_code": exit_code,
+        "harness_exit_code": exit_code,
         "final_answer": answer,
         "trace_id": None,
         "embedder": embedder,

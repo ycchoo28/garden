@@ -34,6 +34,9 @@ class GraderResult:
     grader: str
     verdict: Literal["pass", "fail", "unknown"]
     reason: str
+    # The judge gave no reply: nothing was learned about the agent.
+    infrastructure: bool = False
+    stops_run: bool = False
 
 
 def api_json(base_url: str, path: str, token: str, *, side_call: str = "grader") -> object:

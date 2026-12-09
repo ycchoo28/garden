@@ -7,9 +7,10 @@ from typing import cast
 
 import pytest
 
-from tests.evals import model_harness, model_trials
+from tests.evals import model_trials
+from tests.evals.harnesses import dsh
+from tests.evals.harnesses.dsh import DshHarness, eval_gateway
 from tests.evals.model_trials import (
-    eval_gateway,
     print_model_summary,
     run_model_trial,
     run_model_trials,
@@ -213,7 +214,7 @@ def test_upstream_key_is_absent_from_model_summary_and_terminal_output(
         trial_runner=trial,
         run_id="run-test",
         output=tmp_path,
-        upstream_key=key,
+        harness=DshHarness(upstream_key=key),
     )
     print_model_summary(summary, path)
 
@@ -280,7 +281,7 @@ def test_upstream_key_is_redacted_from_api_process_logs(
     def missing_dsh(_environ: dict[str, str]) -> Path | None:
         return None
 
-    monkeypatch.setattr(model_harness, "installed_dsh_entry", missing_dsh)
+    monkeypatch.setattr(dsh, "installed_dsh_entry", missing_dsh)
     record = run_model_trial(
         run_id="12345678-run",
         trial_id="draft-one-receipt/fake-model/1",
@@ -289,8 +290,7 @@ def test_upstream_key_is_redacted_from_api_process_logs(
         repeat=1,
         logins={"acting": "acting-token", "grader": "grader-token"},
         environ={},
-        gateway_url="http://127.0.0.1:9000/v1",
-        upstream_key=key,
+        harness=DshHarness(gateway_url="http://127.0.0.1:9000/v1", upstream_key=key),
         output=tmp_path,
         keep_failed=False,
     )
@@ -298,3 +298,36 @@ def test_upstream_key_is_redacted_from_api_process_logs(
     log = next((tmp_path / "logs").glob("*.log"))
     assert key not in log.read_text(encoding="utf-8")
     assert key not in json.dumps(record)
+
+
+def test_records_and_cells_name_the_harness_and_older_records_read_as_dsh(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def trial(**values: object) -> dict[str, object]:
+        # `_trial` writes a record as it was before ADR 0034: no harness, `dsh_exit_code`.
+        return _trial(**values, passed=True)
+
+    summary, path = run_model_trials(
+        [DRAFT_ONE_RECEIPT],
+        ["model-a"],
+        repeat=1,
+        jobs=1,
+        trial_runner=trial,
+        run_id="run-test",
+        output=tmp_path,
+    )
+
+    record = cast(list[dict[str, object]], summary["trials"])[0]
+    assert record["harness"] == "dsh"
+    assert record["harness_version"] == "unknown"
+    assert record["harness_exit_code"] == 0
+    assert "dsh_exit_code" not in record
+    cell = cast(list[dict[str, object]], summary["cells"])[0]
+    assert (cell["task_id"], cell["harness"], cell["model"]) == (
+        DRAFT_ONE_RECEIPT.id,
+        "dsh",
+        "model-a",
+    )
+    del cell["harness"]
+    print_model_summary(summary, path)
+    assert f"{DRAFT_ONE_RECEIPT.id:<20} dsh " in capsys.readouterr().out
