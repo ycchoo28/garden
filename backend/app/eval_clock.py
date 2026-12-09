@@ -3,6 +3,13 @@
 `create_app` installs it only when GARDEN_EVAL_CLOCK is on, which settings refuse outside dev.
 It replaces the clock every request reads, so the agent, the task's fixtures and the graders all
 see the same moved time. Time keeps running from wherever it was set.
+
+Only requests read it. Background jobs, such as knowledge batch preparation, run in the worker and
+keep the real time, and so do database defaults such as `now()` (ADR 0036).
+
+The move route is the one route with no `op(...)` and no `require(...)`: it is no operation of
+the product, and settings refuse it outside dev. `tests/test_eval_clock.py` checks that it is the
+only route the setting adds.
 """
 
 from datetime import UTC, datetime, timedelta

@@ -14,11 +14,17 @@ from tests.shared.garden_cli import run_garden
 _PATH = "/api/rows"
 
 
-def _add_list(portal: FakePortal, mode: str, page: dict[str, Any]) -> None:
+def _add_list(
+    portal: FakePortal, mode: str, page: dict[str, Any], *, default_limit: int | None = None
+) -> None:
     rule = {"kind": "paged", "max_items": 100, "mode": {"kind": mode}, "total": "exact"}
+    limit = {"type": "integer", "maximum": 100} | (
+        {} if default_limit is None else {"default": default_limit}
+    )
     portal.extra_paths[_PATH] = {
         "get": {
             "operationId": "files.row.list",
+            "parameters": [{"name": "limit", "in": "query", "required": False, "schema": limit}],
             "description": "List rows.",
             "x-agent": {"confirm": False, "tool": True, "save": False},
             "x-permission": "files.view",
@@ -87,8 +93,21 @@ def test_a_whole_answer_carries_no_note(portal: FakePortal, logged_in_env: dict[
 def test_a_note_for_a_last_page_and_for_a_list_with_no_total() -> None:
     rule: dict[str, Any] = {"mode": {"kind": "cursor"}}
     last = {"items": [1], "total": 5, "offset": None, "next": None}
-    assert partial_note(rule, last) == "Showing 1 of 5. This is the last page, not the whole list."
+    assert partial_note(rule, last) == (
+        "Showing 1 of 5. This is the last page, not the whole list. "
+        "Narrow the filters to read further."
+    )
     uncounted = {"items": [1], "total": None, "offset": None, "next": "abc"}
     assert str(partial_note(rule, uncounted)).startswith("Showing 1. This is not the whole list")
     assert partial_note(rule, {"items": [1], "total": None, "offset": None, "next": None}) is None
     assert partial_note(None, last) is None
+
+
+@pytest.mark.parametrize(("default_limit", "size"), [(10, 10), (None, 25)])
+def test_the_page_size_comes_from_the_contract(
+    portal: FakePortal, logged_in_env: dict[str, str], default_limit: int | None, size: int
+) -> None:
+    page: dict[str, Any] = {"items": [], "total": 0, "offset": 0, "next": None}
+    _add_list(portal, "offset", page, default_limit=default_limit)
+    tool, _ = _call_mcp(logged_in_env)
+    assert f"one call returns {size} items unless you set limit" in tool["description"]

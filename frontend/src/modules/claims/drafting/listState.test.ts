@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'bun:test';
 
-import { addressOf, apiQueryOf, lastPage, offsetOf, readListState, reachableRows } from './listState';
+import { zClaimsClaimListQuery } from '../../../api/generated/zod.gen';
+import {
+  addressOf,
+  apiQueryOf,
+  CLAIM_PAGE_SIZE,
+  lastPage,
+  MAX_OFFSET,
+  offsetOf,
+  readListState,
+  reachableRows,
+} from './listState';
 
 describe('claim list state', () => {
   it('reads the page and the filters from the address, and writes them back', () => {
@@ -32,6 +42,13 @@ describe('claim list state', () => {
     expect(offsetOf(5000)).toBe(10_000);
     expect(reachableRows(20_000)).toBe(10_025);
     expect(lastPage(20_000)).toBe(401);
+  });
+
+  it('keeps the same page size and maximum offset as the API contract', () => {
+    const accepts = (offset: number) =>
+      zClaimsClaimListQuery.safeParse({ limit: CLAIM_PAGE_SIZE, offset }).success;
+    expect(accepts(MAX_OFFSET)).toBe(true);
+    expect(accepts(MAX_OFFSET + 1)).toBe(false);
   });
 
   it('has a first page even when nothing matches', () => {

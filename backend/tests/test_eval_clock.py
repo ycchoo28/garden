@@ -5,10 +5,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi import FastAPI
+from fastapi.routing import APIRoute
 from httpx import ASGITransport, AsyncClient, Response
 from pydantic import ValidationError
 
 from app.config import Settings, get_settings
+from app.core.users.access import route_permission
 from app.eval_clock import EVAL_CLOCK_PATH
 from app.main import create_app
 from app.shared.clock import get_clock
@@ -63,6 +65,30 @@ async def test_the_eval_setting_moves_the_clock_the_app_reads(
     assert clock.now() >= start + timedelta(hours=1)
     assert app.dependency_overrides[get_clock]() is clock
     assert EVAL_CLOCK_PATH not in app.openapi()["paths"]
+
+
+def _route_methods(app: FastAPI) -> dict[tuple[str, str], APIRoute]:
+    return {
+        (method, route.path): route
+        for route in app.routes
+        if isinstance(route, APIRoute)
+        for method in route.methods
+    }
+
+
+def test_the_eval_setting_adds_only_the_unguarded_clock_route(
+    settings_env: pytest.MonkeyPatch,
+) -> None:
+    # The architecture tests build the app with the setting off, so they never see this route.
+    settings_env.setenv("GARDEN_EVAL_CLOCK", "false")
+    without = _route_methods(create_app())
+    settings_env.setenv("GARDEN_EVAL_CLOCK", "true")
+    get_settings.cache_clear()
+    with_clock = _route_methods(create_app())
+
+    added = set(with_clock) - set(without)
+    assert added == {("POST", EVAL_CLOCK_PATH)}
+    assert route_permission(with_clock["POST", EVAL_CLOCK_PATH]) is None
 
 
 @pytest.mark.asyncio
