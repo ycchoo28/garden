@@ -38,8 +38,9 @@ class Page[Item](BaseModel):
     """One page of a `Paged` list.
 
     In offset mode `offset` is where this page starts and `next` is the next offset. In cursor mode
-    `offset` is null and `next` is an opaque token. `next` is null on the last page, and `total` is
-    null only for a list declared with no total.
+    `offset` is null and `next` is an opaque token. `next` is null on the last page, and in offset
+    mode also on the last page before the maximum offset. `total` is null only for a list declared
+    with no total.
     """
 
     items: list[Item]
@@ -221,12 +222,17 @@ class Paged:
     def offset_page[Item](
         self, rows: Sequence[Item], *, limit: int, offset: int, total: int | None
     ) -> Page[Item]:
+        # The walk stops at the maximum offset: `next` never names an offset the route refuses.
+        following = offset + limit
+        more = len(rows) > limit and following <= self._max_offset()
         return Page[Item](
-            items=list(rows[:limit]),
-            total=total,
-            offset=offset,
-            next=offset + limit if len(rows) > limit else None,
+            items=list(rows[:limit]), total=total, offset=offset, next=following if more else None
         )
+
+    def _max_offset(self) -> int:
+        if not isinstance(self.mode, Offset):
+            raise ValueError("Only an offset-paged list builds an offset page.")
+        return self.mode.max_offset
 
     def cursor_page[Row, Item](
         self,

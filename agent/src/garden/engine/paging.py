@@ -10,7 +10,8 @@ from typing import Any
 
 from garden.shared import as_list, as_object, is_list, is_object
 
-_DEFAULT_LIMIT = 25
+# Only for a contract whose `limit` parameter publishes no default.
+_FALLBACK_LIMIT = 25
 
 
 def paged_rule(operation: dict[str, Any]) -> dict[str, Any] | None:
@@ -23,12 +24,16 @@ def _mode(rule: dict[str, Any]) -> str:
     return "cursor" if as_object(rule.get("mode")).get("kind") == "cursor" else "offset"
 
 
-def paging_line(rule: dict[str, Any]) -> str:
-    """The sentence added to a paged tool's description."""
+def paging_line(rule: dict[str, Any], default_limit: object = None) -> str:
+    """The sentence added to a paged tool's description.
+
+    `default_limit` is the default of the operation's `limit` parameter, as the contract gives it.
+    """
     most = rule.get("max_items", 100)
     mode = _mode(rule)
+    size = default_limit if type(default_limit) is int else min(_FALLBACK_LIMIT, most)
     line = (
-        f"Paged by {mode}: one call returns {min(_DEFAULT_LIMIT, most)} items unless you set "
+        f"Paged by {mode}: one call returns {size} items unless you set "
         f"limit, at most {most}. To read more, call again with {mode} set to next and the same "
         "filters, until next is null."
     )
@@ -54,7 +59,10 @@ def partial_note(
         return None
     shown = f"Showing {count}" if total is None else f"Showing {count} of {total}"
     if following is None:
-        return f"{shown}. This is the last page, not the whole list."
+        return (
+            f"{shown}. This is the last page, not the whole list. "
+            "Narrow the filters to read further."
+        )
     mode = _mode(rule)
     if as_flag:
         way_on = f"--{mode} {following}"
