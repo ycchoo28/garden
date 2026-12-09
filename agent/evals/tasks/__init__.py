@@ -7,12 +7,12 @@ from dataclasses import dataclass
 from datetime import date
 from importlib import import_module
 from pathlib import Path
-from pkgutil import iter_modules
+from pkgutil import walk_packages
 from typing import Literal, Protocol, cast
 
-from tests.evals.fixtures import After, Setup
-from tests.evals.grading import DraftClaimGrader
-from tests.evals.task_types import EvalGrader
+from evals.grading.grading import DraftClaimGrader
+from evals.task_types import EvalGrader
+from evals.world.fixtures import After, Setup
 
 
 class ReferenceContext(Protocol):
@@ -129,10 +129,10 @@ TASKS: dict[str, ClaimDraftTask] = {DRAFT_ONE_RECEIPT.id: DRAFT_ONE_RECEIPT}
 
 
 def _load_task_modules() -> None:
-    for module_info in iter_modules([str(Path(__file__).parent)]):
-        if not module_info.name.startswith("task_"):
+    for module_info in walk_packages([str(Path(__file__).parent)], f"{__package__}."):
+        if not module_info.name.rpartition(".")[2].startswith("task_"):
             continue
-        module = import_module(f"{__package__}.{module_info.name}")
+        module = import_module(module_info.name)
         extra_value = getattr(module, "TASKS", None)
         if extra_value is None:
             continue

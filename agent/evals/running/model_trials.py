@@ -16,23 +16,18 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
-from garden.trace_contract import GEN_AI_CAPTURE_CONTENT_ENV
-from tests.evals import runner
-from tests.evals.artifacts import (
+from evals.grading.grading import GraderResult
+from evals.grading.judge import Judge, check_judge, is_judged, judge_from_environment
+from evals.harnesses import DEFAULT_HARNESS, create_harness
+from evals.harnesses.base import Harness, HarnessError, TrialSetup
+from evals.harnesses.dsh import DshHarness
+from evals.harnesses.process import HarnessRun, redact, run_harness
+from evals.reporting.artifacts import (
     collect_trial_artifacts,
     snapshot_claims,
     snapshot_workspace,
 )
-from tests.evals.embedding import ensure_embedding_server
-from tests.evals.fixtures import FixtureContext
-from tests.evals.grading import GraderResult
-from tests.evals.harnesses import DEFAULT_HARNESS, create_harness
-from tests.evals.harnesses.base import Harness, HarnessError, TrialSetup
-from tests.evals.harnesses.dsh import DshHarness
-from tests.evals.harnesses.process import HarnessRun, redact, run_harness
-from tests.evals.judge import Judge, check_judge, is_judged, judge_from_environment
-from tests.evals.proxy import EvalProxy
-from tests.evals.records import (
+from evals.reporting.records import (
     BUDGET_EXCEEDED,
     INFRASTRUCTURE_ERROR,
     OUTCOMES,
@@ -42,9 +37,14 @@ from tests.evals.records import (
     outcome_of,
     upgrade_record,
 )
-from tests.evals.task_types import EvalTask
-from tests.evals.telemetry import EvalTelemetry
-from tests.evals.workspace_files import write_trial_files
+from evals.reporting.telemetry import EvalTelemetry
+from evals.running import runner
+from evals.task_types import EvalTask
+from evals.world.embedding import ensure_embedding_server
+from evals.world.fixtures import FixtureContext
+from evals.world.proxy import EvalProxy
+from evals.world.workspace_files import write_trial_files
+from garden.trace_contract import GEN_AI_CAPTURE_CONTENT_ENV
 from tests.shared.stack import Services
 from tests.shared.transcript import StepFailed
 

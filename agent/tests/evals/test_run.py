@@ -5,11 +5,11 @@ from pathlib import Path
 
 import pytest
 
-from tests.evals import run
-from tests.evals.harnesses.dsh import DshHarness
-from tests.evals.registry import TASKS
-from tests.evals.task_types import EvalTask
-from tests.evals.tasks import DRAFT_ONE_RECEIPT
+from evals import run
+from evals.catalogue.registry import TASKS
+from evals.harnesses.dsh import DshHarness
+from evals.task_types import EvalTask
+from evals.tasks import DRAFT_ONE_RECEIPT
 
 
 def _ignore_summary(_summary: dict[str, object], _path: Path) -> None:

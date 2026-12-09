@@ -15,7 +15,7 @@ import json
 import re
 from typing import cast
 
-from tests.evals.harnesses.base import (
+from evals.harnesses.base import (
     Cost,
     FinalAnswer,
     HarnessError,
@@ -24,8 +24,8 @@ from tests.evals.harnesses.base import (
     TokenUsage,
     ToolCall,
 )
-from tests.evals.harnesses.logins import Login
-from tests.evals.harnesses.native import (
+from evals.harnesses.logins import Login
+from evals.harnesses.native import (
     MCP_SERVER,
     MCP_TOOL_TIMEOUT_SECONDS,
     NativeHarness,

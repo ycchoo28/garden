@@ -9,10 +9,10 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from tests.evals.claude_judge import ClaudeJudge
-from tests.evals.harnesses.claude import ClaudeHarness
-from tests.evals.knowledge_grading import AnswerJudgeGrader, JudgeModel, OpenAICompatibleJudge
-from tests.evals.task_types import EvalTask
+from evals.grading.claude_judge import ClaudeJudge
+from evals.grading.knowledge_grading import AnswerJudgeGrader, JudgeModel, OpenAICompatibleJudge
+from evals.harnesses.claude import ClaudeHarness
+from evals.task_types import EvalTask
 from tests.shared.transcript import StepFailed
 
 ALLOW_SAME_FAMILY_FLAG = "--allow-same-family-judge"

@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.evals.fixtures import (
+from evals.tasks import TASKS, ClaimDraftTask
+from evals.world.fixtures import (
     EVAL_CLOCK_PATH,
     After,
     AgentCall,
@@ -16,9 +17,8 @@ from tests.evals.fixtures import (
     Reply,
     send,
 )
-from tests.evals.proxy import EvalProxy
-from tests.evals.tasks import TASKS, ClaimDraftTask
-from tests.evals.test_fixtures import LENA, Portal, portal
+from evals.world.proxy import EvalProxy
+from tests.evals.world.test_fixtures import LENA, Portal, portal
 
 __all__ = ["portal"]
 

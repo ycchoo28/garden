@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
-from tests.evals.harnesses.base import (
+from evals.harnesses.base import (
     Cost,
     FinalAnswer,
     HarnessError,

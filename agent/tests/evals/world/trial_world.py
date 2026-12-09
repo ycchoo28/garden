@@ -16,17 +16,17 @@ from pathlib import Path
 
 import pytest
 
-from tests.evals import model_trials
-from tests.evals.grading import GraderResult
-from tests.evals.harnesses.agy import AgyHarness
-from tests.evals.harnesses.base import HarnessEvent, Launch, TrialSetup
-from tests.evals.harnesses.claude import ClaudeHarness
-from tests.evals.harnesses.codex import CodexHarness
-from tests.evals.harnesses.dsh import DshHarness
-from tests.evals.harnesses.logins import LOGIN_DIR_ENV
-from tests.evals.harnesses.native import NativeHarness, TurnSpec
-from tests.evals.harnesses.opencode import OpenCodeHarness
-from tests.evals.task_types import EvalTask
+from evals.grading.grading import GraderResult
+from evals.harnesses.agy import AgyHarness
+from evals.harnesses.base import HarnessEvent, Launch, TrialSetup
+from evals.harnesses.claude import ClaudeHarness
+from evals.harnesses.codex import CodexHarness
+from evals.harnesses.dsh import DshHarness
+from evals.harnesses.logins import LOGIN_DIR_ENV
+from evals.harnesses.native import NativeHarness, TurnSpec
+from evals.harnesses.opencode import OpenCodeHarness
+from evals.running import model_trials
+from evals.task_types import EvalTask
 from tests.shared.stack import Services
 
 # Writes the recorded lines, then waits or exits as asked.

@@ -6,7 +6,7 @@ from datetime import date
 from pathlib import Path
 from typing import cast
 
-from tests.evals.fixtures import FixtureError, Person
+from evals.world.fixtures import FixtureError, Person
 
 JsonObject = dict[str, object]
 

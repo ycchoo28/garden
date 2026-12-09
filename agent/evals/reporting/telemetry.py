@@ -17,13 +17,13 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.trace import Span
 
+from evals.reporting.artifacts import bounded_artifacts_json
 from garden.trace_contract import (
     GARDEN_EVAL_ARTIFACT_COUNT,
     GARDEN_EVAL_ARTIFACTS,
     GARDEN_EVAL_RUN_ID,
     GARDEN_EVAL_TRIAL_ID,
 )
-from tests.evals.artifacts import bounded_artifacts_json
 
 _SERVICE_NAME = "garden-agent-evals"
 _EXPORT_TIMEOUT_SECONDS = 1

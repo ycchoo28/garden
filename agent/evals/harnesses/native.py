@@ -18,31 +18,31 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from garden.trace_contract import (
-    GARDEN_EVAL_RUN_ID_ENV,
-    GARDEN_EVAL_TRACEPARENT_ENV,
-    GARDEN_EVAL_TRIAL_ID_ENV,
-    GEN_AI_CAPTURE_CONTENT_ENV,
-)
-from tests.evals.harnesses.base import (
+from evals.harnesses.base import (
     QUOTA_REASON,
     HarnessError,
     HarnessEvent,
     Launch,
     TrialSetup,
 )
-from tests.evals.harnesses.environment import base_environment
-from tests.evals.harnesses.isolation import check_home, check_no_guidance
-from tests.evals.harnesses.logins import Login, LoginStore, refreshed_files, write_private
-from tests.evals.harnesses.otlp_relay import start_relay
-from tests.evals.harnesses.process import HarnessRun, run_harness
-from tests.evals.harnesses.sandbox import (
+from evals.harnesses.environment import base_environment
+from evals.harnesses.isolation import check_home, check_no_guidance
+from evals.harnesses.logins import Login, LoginStore, refreshed_files, write_private
+from evals.harnesses.otlp_relay import start_relay
+from evals.harnesses.process import HarnessRun, run_harness
+from evals.harnesses.sandbox import (
     program_paths,
     python_paths,
     sandbox_command,
     sandbox_problem,
 )
-from tests.evals.telemetry import trace_export
+from evals.reporting.telemetry import trace_export
+from garden.trace_contract import (
+    GARDEN_EVAL_RUN_ID_ENV,
+    GARDEN_EVAL_TRACEPARENT_ENV,
+    GARDEN_EVAL_TRIAL_ID_ENV,
+    GEN_AI_CAPTURE_CONTENT_ENV,
+)
 from tests.shared.garden_cli import store_token
 from tests.shared.paths import AGENT_ROOT
 from tests.shared.transcript import StepFailed

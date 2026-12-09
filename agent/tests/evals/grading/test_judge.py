@@ -9,15 +9,15 @@ from typing import cast
 
 import pytest
 
-from tests.evals import model_trials, runner
-from tests.evals.harnesses.base import TrialSetup
-from tests.evals.harnesses.dsh import DshHarness
-from tests.evals.judge import Judge, judge_from_environment, model_family
-from tests.evals.knowledge_grading import ScriptedJudgeModel
-from tests.evals.knowledge_tasks import HOTEL_LIMIT
-from tests.evals.model_trials import run_model_trials, run_real_model_eval
-from tests.evals.tasks import DRAFT_ONE_RECEIPT
-from tests.evals.trial_world import ReplayDsh, fake_trial_world, refusing_upstream
+from evals.grading.judge import Judge, judge_from_environment, model_family
+from evals.grading.knowledge_grading import ScriptedJudgeModel
+from evals.harnesses.base import TrialSetup
+from evals.harnesses.dsh import DshHarness
+from evals.running import model_trials, runner
+from evals.running.model_trials import run_model_trials, run_real_model_eval
+from evals.tasks import DRAFT_ONE_RECEIPT
+from evals.tasks.knowledge.knowledge_answers import HOTEL_LIMIT
+from tests.evals.world.trial_world import ReplayDsh, fake_trial_world, refusing_upstream
 from tests.shared.transcript import StepFailed
 
 LOGINS = {"acting": "acting-token", "grader": "grader-token"}
@@ -172,7 +172,7 @@ def test_dsh_removes_its_web_tools_only_when_the_task_asks(
     def which(_name: str, path: str | None = None) -> str:
         return "/usr/bin/node"
 
-    monkeypatch.setattr("tests.evals.harnesses.dsh.shutil.which", which)
+    monkeypatch.setattr("evals.harnesses.dsh.shutil.which", which)
 
     DshHarness().prepare(
         TrialSetup(

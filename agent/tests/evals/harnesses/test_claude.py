@@ -10,13 +10,13 @@ from typing import cast
 
 import pytest
 
-from tests.evals.harnesses import create_harness
-from tests.evals.harnesses.native import TurnSpec
-from tests.evals.judge import judge_from_environment
-from tests.evals.model_trials import run_model_trials
-from tests.evals.task_types import EvalTask
-from tests.evals.tasks import DRAFT_ONE_RECEIPT
-from tests.evals.trial_world import ReplayClaude, fake_trial_world
+from evals.grading.judge import judge_from_environment
+from evals.harnesses import create_harness
+from evals.harnesses.native import TurnSpec
+from evals.running.model_trials import run_model_trials
+from evals.task_types import EvalTask
+from evals.tasks import DRAFT_ONE_RECEIPT
+from tests.evals.world.trial_world import ReplayClaude, fake_trial_world
 from tests.shared.transcript import StepFailed
 
 RECORDED = Path(__file__).with_name("streams") / "claude"

@@ -9,8 +9,8 @@ import argparse
 import os
 import sys
 
-from tests.evals.harnesses import LOGIN_HARNESSES
-from tests.evals.harnesses.native import failed_turn
+from evals.harnesses import LOGIN_HARNESSES
+from evals.harnesses.native import failed_turn
 from tests.shared.transcript import StepFailed
 
 

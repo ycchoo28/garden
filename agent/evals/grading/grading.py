@@ -12,13 +12,13 @@ from typing import TYPE_CHECKING, Literal, cast
 
 from opentelemetry import propagate
 
+from evals.world.fixtures import Facts
 from garden.trace_contract import GARDEN_EVAL_SIDE_CALL_HEADER
-from tests.evals.fixtures import Facts
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from tests.evals.tasks import ClaimDraftTask
+    from evals.tasks import ClaimDraftTask
 
 
 JsonObject = dict[str, object]

@@ -8,11 +8,11 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import cast
 
-from tests.evals.claim_fixtures import add_line, claim_id_and_version, create_claim, submit_claim
-from tests.evals.fixtures import After, AgentCall, Facts, FixtureContext
-from tests.evals.grading import DraftClaimGrader, GraderResult, api_json, list_items
-from tests.evals.knowledge_grading import AnswerJudgeGrader, JudgeDecision, ScriptedJudgeModel
-from tests.evals.tasks import ClaimDraftTask, ReferenceContext
+from evals.grading.grading import DraftClaimGrader, GraderResult, api_json, list_items
+from evals.grading.knowledge_grading import AnswerJudgeGrader, JudgeDecision, ScriptedJudgeModel
+from evals.tasks import ClaimDraftTask, ReferenceContext
+from evals.world.claim_fixtures import add_line, claim_id_and_version, create_claim, submit_claim
+from evals.world.fixtures import After, AgentCall, Facts, FixtureContext
 
 LENA = "lena.fischer@fernhill.example"
 MARCUS = "marcus.lee@fernhill.example"

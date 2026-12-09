@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, cast
 
-from tests.evals.fixtures import Facts
-from tests.evals.grading import DraftClaimGrader, GraderResult, api_json, list_items
+from evals.grading.grading import DraftClaimGrader, GraderResult, api_json, list_items
+from evals.world.fixtures import Facts
 
 if TYPE_CHECKING:
-    from tests.evals.tasks import ClaimDraftTask
+    from evals.tasks import ClaimDraftTask
 
 
 JsonObject = dict[str, object]

@@ -6,24 +6,23 @@ import ast
 import inspect
 import re
 import textwrap
-from pathlib import Path
 
 import pytest
 
-from tests.evals.knowledge_grading import AnswerJudgeGrader
-from tests.evals.registry import TASKS
+from evals.catalogue.registry import TASKS
+from evals.grading.knowledge_grading import AnswerJudgeGrader
+from tests.shared.paths import AGENT_ROOT
 
 SPEAKER_PREFIX = re.compile(r"^[A-Z][a-z]+ asks:")
-EVALS = Path(__file__).parent
+EVALS = AGENT_ROOT / "evals"
 # The runner creates and drops trial databases. Nothing else in the evals may reach SQL.
-DATABASE_OWNER = "runner.py"
+DATABASE_OWNER = "running/runner.py"
 
 
 def _eval_modules() -> dict[str, ast.Module]:
     return {
         path.relative_to(EVALS).as_posix(): ast.parse(path.read_text(encoding="utf-8"))
         for path in sorted(EVALS.rglob("*.py"))
-        if not path.name.startswith("test_") and path.name != "trial_world.py"
     }
 
 
@@ -121,9 +120,9 @@ def test_natural_language_graders_must_use_answer_judge_grader() -> None:
     )
 
 
-@pytest.mark.parametrize("source", ["harnesses/dsh.py", "workspace_files.py"])
+@pytest.mark.parametrize("source", ["harnesses/dsh.py", "world/workspace_files.py"])
 def test_model_harness_does_not_inject_agents_md_hints(source: str) -> None:
-    content = (Path(__file__).parent / source).read_text(encoding="utf-8")
+    content = (EVALS / source).read_text(encoding="utf-8")
     assert "AGENTS.md" not in content, (
         f"{source} must not write AGENTS.md or inject task-specific hints into a trial."
     )
@@ -233,7 +232,7 @@ def test_runner_modules_treat_every_task_alike() -> None:
         "from tests.shared.stack import psql",
         "from tests.shared import stack",
         "import tests.shared.stack",
-        "from tests.evals import runner\nrunner.psql('db', 'delete from claims.line')",
+        "from evals.running import runner\nrunner.psql('db', 'delete from claims.line')",
     ],
 )
 def test_the_sql_guardrail_catches(source: str) -> None:

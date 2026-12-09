@@ -16,11 +16,7 @@ from urllib.request import Request, urlopen
 
 import yaml
 
-from garden.dsh.launcher import entry_point
-from garden.dsh.patch import TOKEN_ENV, render_patch
-from garden.trace_contract import GARDEN_EVAL_TRACEPARENT_ENV
-from tests.evals import runner
-from tests.evals.harnesses.base import (
+from evals.harnesses.base import (
     QUOTA_REASON,
     FinalAnswer,
     HarnessError,
@@ -30,8 +26,12 @@ from tests.evals.harnesses.base import (
     ToolCall,
     TrialSetup,
 )
-from tests.evals.harnesses.environment import base_environment
-from tests.evals.harnesses.isolation import check_no_guidance
+from evals.harnesses.environment import base_environment
+from evals.harnesses.isolation import check_no_guidance
+from evals.running import runner
+from garden.dsh.launcher import entry_point
+from garden.dsh.patch import TOKEN_ENV, render_patch
+from garden.trace_contract import GARDEN_EVAL_TRACEPARENT_ENV
 from tests.shared.garden_cli import store_token
 from tests.shared.paths import AGENT_ROOT
 from tests.shared.transcript import StepFailed

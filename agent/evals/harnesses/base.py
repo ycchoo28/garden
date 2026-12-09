@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from tests.evals.task_types import EvalTask
+from evals.task_types import EvalTask
 
 # What a provider says when an account has nothing left, as opposed to a passing rate limit.
 QUOTA_REASON = re.compile(

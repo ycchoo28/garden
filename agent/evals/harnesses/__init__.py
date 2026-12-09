@@ -1,19 +1,19 @@
 """The adapter registry: the only place that knows which harness names exist (ADR 0034).
 
-Not to be confused with `tests/evals/harness.py`, which drives the scripted reference trials.
+Not to be confused with `evals/running/harness.py`, which drives the scripted reference trials.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 
-from tests.evals.harnesses.agy import AgyHarness
-from tests.evals.harnesses.base import Harness
-from tests.evals.harnesses.claude import ClaudeHarness
-from tests.evals.harnesses.codex import CodexHarness
-from tests.evals.harnesses.dsh import DshHarness
-from tests.evals.harnesses.native import NativeHarness
-from tests.evals.harnesses.opencode import OpenCodeHarness
+from evals.harnesses.agy import AgyHarness
+from evals.harnesses.base import Harness
+from evals.harnesses.claude import ClaudeHarness
+from evals.harnesses.codex import CodexHarness
+from evals.harnesses.dsh import DshHarness
+from evals.harnesses.native import NativeHarness
+from evals.harnesses.opencode import OpenCodeHarness
 
 DEFAULT_HARNESS = DshHarness.name
 

@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
-from tests.evals.grading import api_json, list_items
+from evals.grading.grading import api_json, list_items
 
 _IGNORED_DIRS = frozenset({".git", "node_modules", "__pycache__", ".venv"})
 _IGNORED_FILES = frozenset({"secrets.json", ".env", "cliproxy.env", "openobserve.env"})

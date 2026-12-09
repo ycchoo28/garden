@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from tests.evals.harnesses.base import HarnessError
-from tests.evals.harnesses.process import HarnessRun
+from evals.harnesses.base import HarnessError
+from evals.harnesses.process import HarnessRun
 
 # What a trial says about the agent. An infrastructure error says nothing about it.
 PASSED = "passed"

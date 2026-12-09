@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from tests.evals.knowledge_tasks import MONTH_CLOSE_PROCEDURE
+from evals.tasks.knowledge.knowledge_answers import MONTH_CLOSE_PROCEDURE
 
 
 class ExpensePolicySearchContext:

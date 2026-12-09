@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import pytest
 
-from tests.evals.grading import trial_passed
-from tests.evals.knowledge_grading import JudgeModel, KnowledgeAnswerGrader
-from tests.evals.knowledge_tasks import HOTEL_LIMIT
+from evals.grading.grading import trial_passed
+from evals.grading.knowledge_grading import JudgeModel, KnowledgeAnswerGrader
+from evals.tasks.knowledge.knowledge_answers import HOTEL_LIMIT
 
 
 class RecordedJudge(JudgeModel):

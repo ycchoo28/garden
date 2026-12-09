@@ -18,26 +18,26 @@ from pathlib import Path
 from typing import cast
 from urllib.parse import urlsplit, urlunsplit
 
+from evals.grading.grading import DraftClaimGrader, GraderResult, api_json, trial_passed
+from evals.grading.knowledge_grading import AnswerJudgeGrader, JudgeModel
+from evals.reporting.artifacts import (
+    collect_trial_artifacts,
+    snapshot_claims,
+    snapshot_workspace,
+)
+from evals.reporting.telemetry import EvalTelemetry
+from evals.running.harness import DshHarnessAdapter
+from evals.task_types import EvalTask, ReferenceSolution
+from evals.tasks import ClaimDraftTask
+from evals.world.embedding import ensure_embedding_server
+from evals.world.fixtures import Facts, FixtureContext
+from evals.world.proxy import EvalProxy
+from evals.world.workspace_files import write_trial_files
 from garden.trace_contract import (
     GARDEN_EVAL_RUN_ID_ENV,
     GARDEN_EVAL_TRIAL_ID_ENV,
     GEN_AI_CAPTURE_CONTENT_ENV,
 )
-from tests.evals.artifacts import (
-    collect_trial_artifacts,
-    snapshot_claims,
-    snapshot_workspace,
-)
-from tests.evals.embedding import ensure_embedding_server
-from tests.evals.fixtures import Facts, FixtureContext
-from tests.evals.grading import DraftClaimGrader, GraderResult, api_json, trial_passed
-from tests.evals.harness import DshHarnessAdapter
-from tests.evals.knowledge_grading import AnswerJudgeGrader, JudgeModel
-from tests.evals.proxy import EvalProxy
-from tests.evals.task_types import EvalTask, ReferenceSolution
-from tests.evals.tasks import ClaimDraftTask
-from tests.evals.telemetry import EvalTelemetry
-from tests.evals.workspace_files import write_trial_files
 from tests.shared.paths import AGENT_ROOT, REPO
 from tests.shared.stack import Services, free_port, psql, wait_for
 from tests.shared.transcript import StepFailed

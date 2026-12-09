@@ -12,11 +12,12 @@ from pathlib import Path
 
 import pytest
 
-from tests.evals.harnesses.logins import LOGIN_DIR_ENV, Login
-from tests.evals.harnesses.opencode import OpenCodeHarness
+from evals.harnesses.logins import LOGIN_DIR_ENV, Login
+from evals.harnesses.opencode import OpenCodeHarness
+from tests.shared.paths import AGENT_ROOT
 from tests.shared.transcript import StepFailed
 
-HELPER = Path(__file__).with_name("harnesses") / "opencode_turn.py"
+HELPER = AGENT_ROOT / "evals" / "harnesses" / "opencode_turn.py"
 CREDENTIALS = ".garden-eval/credentials.json"
 
 # Stands in for `opencode`: `serve` has an MCP server that failed to connect, and `run` would

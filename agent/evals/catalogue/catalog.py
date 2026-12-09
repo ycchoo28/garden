@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import json
 
-from tests.evals.knowledge_grading import AnswerJudgeGrader
-from tests.evals.registry import TASKS
+from evals.catalogue.registry import TASKS
+from evals.grading.knowledge_grading import AnswerJudgeGrader
 
 
 def _judge_criteria(task: object) -> str:

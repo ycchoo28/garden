@@ -8,15 +8,15 @@ from typing import cast
 
 import pytest
 
-from tests.evals import model_trials, runner
-from tests.evals.harnesses import dsh
-from tests.evals.harnesses.dsh import DshHarness, eval_gateway
-from tests.evals.model_trials import (
+from evals.harnesses import dsh
+from evals.harnesses.dsh import DshHarness, eval_gateway
+from evals.running import model_trials, runner
+from evals.running.model_trials import (
     print_model_summary,
     run_model_trial,
     run_model_trials,
 )
-from tests.evals.tasks import DRAFT_ONE_RECEIPT, ClaimDraftTask
+from evals.tasks import DRAFT_ONE_RECEIPT, ClaimDraftTask
 from tests.shared.stack import Services
 
 

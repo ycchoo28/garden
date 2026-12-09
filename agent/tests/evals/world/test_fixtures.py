@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from tests.evals.fixtures import EVAL_CLOCK_PATH, FixtureContext, FixtureError
+from evals.world.fixtures import EVAL_CLOCK_PATH, FixtureContext, FixtureError
 from tests.shared.paths import REPO
 
 LENA = "lena.fischer@fernhill.example"

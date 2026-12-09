@@ -6,12 +6,12 @@ import re
 from dataclasses import dataclass
 from typing import cast
 
-from tests.evals.knowledge_grading import (
+from evals.grading.knowledge_grading import (
     JudgeDecision,
     KnowledgeAnswerGrader,
     ScriptedJudgeModel,
 )
-from tests.evals.tasks import ClaimDraftTask, ReferenceContext
+from evals.tasks import ClaimDraftTask, ReferenceContext
 
 
 @dataclass(frozen=True)

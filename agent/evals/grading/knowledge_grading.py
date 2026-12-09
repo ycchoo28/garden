@@ -10,9 +10,9 @@ from urllib.request import Request, urlopen
 
 from opentelemetry import propagate
 
+from evals.grading.grading import GraderResult
+from evals.task_types import EvalTask
 from garden.trace_contract import MODEL_SIDE_CALL_HEADER
-from tests.evals.grading import GraderResult
-from tests.evals.task_types import EvalTask
 
 JudgeOutcome = Literal["pass", "fail", "unknown"]
 JudgeDecision = tuple[JudgeOutcome, str]

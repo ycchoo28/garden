@@ -9,14 +9,14 @@ from pathlib import Path
 
 import pytest
 
-from tests.evals.harnesses.base import TrialSetup
-from tests.evals.harnesses.claude import ClaudeHarness
-from tests.evals.harnesses.environment import base_environment
-from tests.evals.harnesses.isolation import check_home, check_no_guidance
-from tests.evals.harnesses.logins import LOGIN_DIR_ENV, Login, LoginStore
-from tests.evals.harnesses.process import run_harness
-from tests.evals.harnesses.sandbox import sandbox_problem
-from tests.evals.tasks import DRAFT_ONE_RECEIPT
+from evals.harnesses.base import TrialSetup
+from evals.harnesses.claude import ClaudeHarness
+from evals.harnesses.environment import base_environment
+from evals.harnesses.isolation import check_home, check_no_guidance
+from evals.harnesses.logins import LOGIN_DIR_ENV, Login, LoginStore
+from evals.harnesses.process import run_harness
+from evals.harnesses.sandbox import sandbox_problem
+from evals.tasks import DRAFT_ONE_RECEIPT
 from tests.shared.paths import AGENT_ROOT, REPO
 from tests.shared.transcript import StepFailed
 
@@ -56,7 +56,7 @@ def test_a_planted_home_the_repository_and_secrets_stay_out_of_the_sandbox(tmp_p
         path.write_text("{}", encoding="utf-8")
     LoginStore(person / "logins").save("claude", Login(env={"CLAUDE_CODE_OAUTH_TOKEN": "x" * 30}))
     paths = {name: str(path) for name, path in planted.items()}
-    paths |= {"graders": str(AGENT_ROOT / "tests"), "repository": str(REPO / "AGENTS.md")}
+    paths |= {"graders": str(AGENT_ROOT / "evals"), "repository": str(REPO / "AGENTS.md")}
     program = tmp_path / "bin" / "claude"
     program.parent.mkdir()
     program.write_text(_PROBE.replace("PATHS", repr(json.dumps(paths))), encoding="utf-8")

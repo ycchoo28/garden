@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol, cast
 
-from tests.evals.claim_fixtures import submit_claim
+from evals.world.claim_fixtures import submit_claim
 
 if TYPE_CHECKING:
-    from tests.evals.fixtures import FixtureContext
-    from tests.evals.tasks import ClaimDraftTask, ReferenceContext
+    from evals.tasks import ClaimDraftTask, ReferenceContext
+    from evals.world.fixtures import FixtureContext
 
 
 JsonObject = dict[str, object]

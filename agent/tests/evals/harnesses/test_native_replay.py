@@ -13,10 +13,10 @@ from typing import cast
 
 import pytest
 
-from tests.evals.model_trials import run_model_trials
-from tests.evals.task_types import EvalTask
-from tests.evals.tasks import DRAFT_ONE_RECEIPT
-from tests.evals.trial_world import (
+from evals.running.model_trials import run_model_trials
+from evals.task_types import EvalTask
+from evals.tasks import DRAFT_ONE_RECEIPT
+from tests.evals.world.trial_world import (
     ReplayAgy,
     ReplayCodex,
     ReplayNative,

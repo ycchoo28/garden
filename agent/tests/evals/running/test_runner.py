@@ -11,10 +11,10 @@ from xml.etree import ElementTree
 
 import pytest
 
+from evals import run as eval_run
+from evals.running import runner
+from evals.tasks import DRAFT_ONE_RECEIPT, ClaimDraftTask
 from garden.trace_contract import GARDEN_EVAL_RUN_ID_ENV, GARDEN_EVAL_TRIAL_ID_ENV
-from tests.evals import run as eval_run
-from tests.evals import runner
-from tests.evals.tasks import DRAFT_ONE_RECEIPT, ClaimDraftTask
 from tests.shared.stack import Services
 
 

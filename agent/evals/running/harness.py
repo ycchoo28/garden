@@ -11,10 +11,10 @@ from typing import cast
 
 import yaml
 
+from evals.task_types import EvalTask, ReferenceSolution
+from evals.world.fixtures import FixtureContext
+from evals.world.proxy import ConfirmationPolicy
 from garden.trace_contract import GARDEN_EVAL_TRACEPARENT_ENV
-from tests.evals.fixtures import FixtureContext
-from tests.evals.proxy import ConfirmationPolicy
-from tests.evals.task_types import EvalTask, ReferenceSolution
 from tests.shared.garden_cli import store_token
 from tests.shared.mcp import Mcp
 from tests.shared.paths import AGENT_ROOT

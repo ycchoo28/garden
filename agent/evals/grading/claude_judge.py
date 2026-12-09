@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from tests.evals.harnesses.claude import ClaudeHarness
-from tests.evals.harnesses.native import failed_turn
-from tests.evals.knowledge_grading import JudgeUnavailable
+from evals.grading.knowledge_grading import JudgeUnavailable
+from evals.harnesses.claude import ClaudeHarness
+from evals.harnesses.native import failed_turn
 
 
 class ClaudeJudge:

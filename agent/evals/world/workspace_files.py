@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import cast
 
-from tests.evals.task_types import EvalTask
+from evals.task_types import EvalTask
 
 
 def write_trial_files(task: EvalTask, workspace: Path) -> None:

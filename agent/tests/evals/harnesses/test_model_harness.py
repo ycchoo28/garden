@@ -9,10 +9,10 @@ from typing import cast
 import pytest
 import yaml
 
-from tests.evals.harnesses import dsh
-from tests.evals.harnesses.base import Launch, TrialSetup
-from tests.evals.harnesses.process import HarnessRun, run_harness
-from tests.evals.tasks import DRAFT_ONE_RECEIPT
+from evals.harnesses import dsh
+from evals.harnesses.base import Launch, TrialSetup
+from evals.harnesses.process import HarnessRun, run_harness
+from evals.tasks import DRAFT_ONE_RECEIPT
 
 
 def run_dsh(

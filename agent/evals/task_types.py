@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Literal, Protocol
 
-from tests.evals.fixtures import After, Setup
+from evals.world.fixtures import After, Setup
 
 
 class EvalGrader(Protocol):

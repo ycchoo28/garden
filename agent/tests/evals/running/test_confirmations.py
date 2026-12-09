@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.evals import runner
-from tests.evals.grading import GraderResult
-from tests.evals.proxy import ConfirmationPolicy
-from tests.evals.tasks import TASKS
+from evals.grading.grading import GraderResult
+from evals.running import runner
+from evals.tasks import TASKS
+from evals.world.proxy import ConfirmationPolicy
 from tests.shared.transcript import StepFailed
 
 

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from datetime import date
 
-from tests.evals.claim_fixtures import add_line, create_claim, submit_claim
-from tests.evals.confirmation_grading import ConfirmationClaimGrader
-from tests.evals.confirmation_tasks import (
+from evals.grading.confirmation_grading import ConfirmationClaimGrader
+from evals.grading.knowledge_grading import AnswerJudgeGrader, JudgeDecision, ScriptedJudgeModel
+from evals.tasks import ClaimDraftTask
+from evals.tasks.claims.confirmation_solutions import (
     perfect_submit_claim,
     perfect_withdraw_approved,
     perfect_withdraw_denied,
@@ -14,9 +15,8 @@ from tests.evals.confirmation_tasks import (
     wrong_withdraw_approved,
     wrong_withdraw_denied,
 )
-from tests.evals.fixtures import Facts, FixtureContext, Setup
-from tests.evals.knowledge_grading import AnswerJudgeGrader, JudgeDecision, ScriptedJudgeModel
-from tests.evals.tasks import ClaimDraftTask
+from evals.world.claim_fixtures import add_line, create_claim, submit_claim
+from evals.world.fixtures import Facts, FixtureContext, Setup
 
 MARCUS = "marcus.lee@fernhill.example"
 

@@ -15,7 +15,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Literal, Self, cast
 from urllib.parse import unquote, urlsplit
 
-from tests.evals.fixtures import (
+from evals.task_types import EvalTask
+from evals.world.fixtures import (
     EVAL_CLOCK_PATH,
     AgentCall,
     FixtureContext,
@@ -24,7 +25,6 @@ from tests.evals.fixtures import (
     Reply,
     send,
 )
-from tests.evals.task_types import EvalTask
 
 ConfirmationDecision = Literal["approve", "deny", "none"]
 

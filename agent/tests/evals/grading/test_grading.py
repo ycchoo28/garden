@@ -7,9 +7,9 @@ from urllib import request as urllib_request
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
 
+from evals.grading.grading import DraftClaimGrader, GraderResult, api_json, trial_passed
+from evals.tasks import DRAFT_ONE_RECEIPT
 from garden.trace_contract import GARDEN_EVAL_SIDE_CALL_HEADER
-from tests.evals.grading import DraftClaimGrader, GraderResult, api_json, trial_passed
-from tests.evals.tasks import DRAFT_ONE_RECEIPT
 
 
 def test_grader_api_calls_keep_the_trial_context_and_are_tagged(
@@ -33,7 +33,7 @@ def test_grader_api_calls_keep_the_trial_context_and_are_tagged(
         captured.update({key.lower(): value for key, value in headers.items()})
         return FakeResponse()
 
-    monkeypatch.setattr("tests.evals.grading.urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr("evals.grading.grading.urllib.request.urlopen", fake_urlopen)
     provider = TracerProvider()
     tracer = provider.get_tracer("test")
     with tracer.start_as_current_span("trial"):
@@ -65,7 +65,7 @@ def test_draft_claim_grader_passes_one_draft_line_with_a_receipt(
     def fake_api_json(_base_url: str, _path: str, _token: str) -> object:
         return next(responses)
 
-    monkeypatch.setattr("tests.evals.grading.api_json", fake_api_json)
+    monkeypatch.setattr("evals.grading.grading.api_json", fake_api_json)
 
     result = DraftClaimGrader().grade("http://127.0.0.1:1", "grader-token", DRAFT_ONE_RECEIPT)
 
@@ -90,7 +90,7 @@ def test_draft_claim_grader_fails_when_the_receipt_line_is_missing(
     def fake_api_json(_base_url: str, _path: str, _token: str) -> object:
         return next(responses)
 
-    monkeypatch.setattr("tests.evals.grading.api_json", fake_api_json)
+    monkeypatch.setattr("evals.grading.grading.api_json", fake_api_json)
 
     result = DraftClaimGrader().grade("http://127.0.0.1:1", "grader-token", DRAFT_ONE_RECEIPT)
 

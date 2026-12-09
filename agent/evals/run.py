@@ -8,12 +8,12 @@ from pathlib import Path
 from typing import cast
 from xml.etree import ElementTree
 
-from tests.evals.harnesses import DEFAULT_HARNESS, HARNESSES
-from tests.evals.judge import ALLOW_SAME_FAMILY_FLAG
-from tests.evals.model_trials import print_model_summary, run_real_model_eval
-from tests.evals.registry import TASKS
-from tests.evals.runner import print_summary, run_reference
-from tests.evals.task_types import EvalTask
+from evals.catalogue.registry import TASKS
+from evals.grading.judge import ALLOW_SAME_FAMILY_FLAG
+from evals.harnesses import DEFAULT_HARNESS, HARNESSES
+from evals.running.model_trials import print_model_summary, run_real_model_eval
+from evals.running.runner import print_summary, run_reference
+from evals.task_types import EvalTask
 from tests.shared.transcript import StepFailed
 
 

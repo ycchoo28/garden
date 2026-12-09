@@ -9,12 +9,12 @@ from typing import cast
 
 import pytest
 
-from tests.evals.harnesses.base import HarnessError
-from tests.evals.model_trials import print_model_summary, run_model_trials
-from tests.evals.tasks import DRAFT_ONE_RECEIPT
-from tests.evals.trial_world import ReplayDsh, fake_trial_world, refusing_upstream
+from evals.harnesses.base import HarnessError
+from evals.running.model_trials import print_model_summary, run_model_trials
+from evals.tasks import DRAFT_ONE_RECEIPT
+from tests.evals.world.trial_world import ReplayDsh, fake_trial_world, refusing_upstream
 
-STREAMS = Path(__file__).with_name("streams")
+STREAMS = Path(__file__).parents[1] / "harnesses" / "streams"
 LOGINS = {"acting": "acting-token-canary", "grader": "grader-token"}
 
 

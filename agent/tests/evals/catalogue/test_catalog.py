@@ -1,5 +1,5 @@
-from tests.evals.catalog import task_catalog
-from tests.evals.registry import TASKS
+from evals.catalogue.catalog import task_catalog
+from evals.catalogue.registry import TASKS
 
 
 def test_catalog_covers_registered_questions_without_running_trials() -> None:

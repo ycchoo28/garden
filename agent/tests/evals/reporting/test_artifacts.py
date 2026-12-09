@@ -10,9 +10,9 @@ import pytest
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
+from evals.reporting import artifacts
+from evals.reporting.telemetry import EvalTelemetry
 from garden.trace_contract import GARDEN_EVAL_ARTIFACT_COUNT, GARDEN_EVAL_ARTIFACTS
-from tests.evals import artifacts
-from tests.evals.telemetry import EvalTelemetry
 
 
 def test_workspace_artifact_collection_finds_new_and_modified_files(tmp_path: Path) -> None:
