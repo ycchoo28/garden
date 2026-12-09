@@ -52,7 +52,7 @@ Inside `agent/`, `uv run pytest tests` runs the tests on their own.
 
 - Every reply from the portal, failed ones too, names the contract version, and a new one refreshes the tools.
   A failed request is never sent again.
-- Before a tool call goes to the portal, `garden mcp` and the hosted endpoint check it against the tool's current input schema.
+- Before a tool call goes to the portal, `garden mcp` checks it against the tool's current input schema.
   A call that does not fit gets a tool error with the invalid fields and that schema.
 - `garden mcp` declares `listChanged` and sends `notifications/tools/list_changed` when the tool list differs from the one it gave out.
   The hosted endpoint keeps no session, so it declares no such thing.

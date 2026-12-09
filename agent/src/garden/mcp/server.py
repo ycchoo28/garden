@@ -317,18 +317,15 @@ def _call(
 def _invalid_arguments(
     tool: Tool, arguments: dict[str, Any], *, hosted_files: bool
 ) -> dict[str, Any] | None:
-    """The error for arguments that do not fit the tool's current input schema, if they do not."""
-    schema = tool.input_schema(hosted_files=hosted_files)
-    checked = schema
+    """The error for arguments that do not fit the tool's current input schema, if they do not.
+
+    The hosted endpoint builds its tool list for every request, so it has no stale schema to
+    guard against: its calls go to the portal as they always did.
+    """
     if hosted_files:
-        # The engine checks a hosted file's content itself, with messages of its own.
-        files = {field.param.name for field in tool.form_fields if field.binary}
-        properties: dict[str, Any] = {
-            name: rule
-            for name, rule in as_object(schema["properties"]).items()
-            if name not in files
-        }
-        checked = {**schema, "properties": properties}
+        return None
+    schema = tool.input_schema(hosted_files=False)
+    checked = schema
     errors = list(argument_errors(arguments, checked))
     if not errors:
         return None
