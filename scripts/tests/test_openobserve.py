@@ -33,8 +33,13 @@ def test_checked_in_definitions_cover_eval_and_portal_workflows() -> None:
             cast(dict[str, object], evals["variables"])["list"],
         )
     }
-    assert {"run", "task", "model"} == set(variables_by_name)
-    for var_name, field_name in [("run", "run_id"), ("task", "task_id"), ("model", "model")]:
+    assert {"run", "task", "harness", "model"} == set(variables_by_name)
+    for var_name, field_name in [
+        ("run", "run_id"),
+        ("task", "task_id"),
+        ("harness", "harness"),
+        ("model", "model"),
+    ]:
         var = variables_by_name[var_name]
         assert var["type"] == "query_values"
         assert var["multiSelect"] is True
@@ -60,12 +65,9 @@ def test_checked_in_definitions_cover_eval_and_portal_workflows() -> None:
         assert drill_data["variables"] == [{"name": "task", "value": '${row.field["task_id"]}'}]
     assert "heatmap_hide_below" in cast(dict[str, object], by_id["eval-pass-rate"]["config"])
     assert cast(dict[str, object], by_id["eval-pass-rate"]["config"])["heatmap_hide_below"] == 0
-    assert "ORDER BY model ASC, task_id ASC" in str(
-        cast(dict[str, object], cast(list[object], by_id["eval-pass-rate"]["queries"])[0])["query"]
-    )
-    assert "ORDER BY model ASC, task_id ASC" in str(
-        cast(dict[str, object], cast(list[object], by_id["eval-pass-k"]["queries"])[0])["query"]
-    )
+    for panel_id in ("eval-pass-rate", "eval-pass-k"):
+        sql = str(cast(list[dict[str, object]], by_id[panel_id]["queries"])[0]["query"])
+        assert "ORDER BY x ASC, task_id ASC" in sql
     pass_rate_query = str(
         cast(dict[str, object], cast(list[object], by_id["eval-pass-rate"]["queries"])[0])["query"]
     )
@@ -88,8 +90,22 @@ def test_checked_in_definitions_cover_eval_and_portal_workflows() -> None:
             assert "{{run:singlequote}}" in sql
             assert "{{task:singlequote}}" in sql
             assert "{{model:singlequote}}" in sql
+            assert "{{harness:singlequote}}" in sql
+            # Records from before the harness was recorded are dsh's.
+            assert "COALESCE(NULLIF(harness, ''), 'dsh')" in sql
             assert "model <> 'reference'" in sql
             assert "'_o2_all_' IN ({{run:singlequote}})" in sql
+    # Infrastructure errors are in no pass rate, and have a table of their own.
+    for panel_id in ("eval-pass-rate", "eval-run-trend", "eval-run-totals", "eval-trial-costs"):
+        sql = str(cast(list[dict[str, object]], by_id[panel_id]["queries"])[0]["query"])
+        assert "COALESCE(outcome, '') <> 'infrastructure_error'" in sql
+    assert "eval-infrastructure-errors" in by_id
+    # No figure adds two harnesses together.
+    assert not [panel for panel in panels if panel["type"] == "metric"]
+    totals_query = str(
+        cast(list[dict[str, object]], by_id["eval-run-totals"]["queries"])[0]["query"]
+    )
+    assert "GROUP BY COALESCE(NULLIF(harness, ''), 'dsh'), model" in totals_query
     trial_query = str(
         cast(dict[str, object], cast(list[object], by_id["eval-trial-drilldown"]["queries"])[0])[
             "query"
@@ -99,6 +115,9 @@ def test_checked_in_definitions_cover_eval_and_portal_workflows() -> None:
     assert "trace_link" in trial_query
     assert "stream=garden_eval_traces" in trial_query
     assert "tool_calls" in trial_query
+    for column in ("AS version", "AS outcome_kind", "AS mcp_servers", "AS token_count", "AS cost"):
+        assert column in trial_query
+    assert "'unknown'" in trial_query
     assert "graders" in trial_query
     assert "Garden agent monitoring" in by_title
     assert len(alerts) == 1
@@ -107,7 +126,8 @@ def test_checked_in_definitions_cover_eval_and_portal_workflows() -> None:
     alert_query = cast(dict[str, object], alerts[0]["query_condition"])["sql"]
     assert "suite = 'regression'" in str(alert_query)
     assert "model <> 'reference'" in str(alert_query)
-    assert "GROUP BY task_id" in str(alert_query)
+    assert "GROUP BY task_id, COALESCE(NULLIF(harness, ''), 'dsh'), model" in str(alert_query)
+    assert "COALESCE(outcome, '') <> 'infrastructure_error'" in str(alert_query)
     assert alerts[0]["destinations"] == []
 
 

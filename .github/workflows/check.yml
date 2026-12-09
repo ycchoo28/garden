@@ -22,6 +22,12 @@ jobs:
         with:
           bun-version: "1.4.3"
       - uses: extractions/setup-just@v3
+      - name: Let the eval sandbox start
+        # Its test fails here, rather than skips, if bubblewrap cannot create a user namespace.
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Install gitleaks
         run: |
           set -euo pipefail
@@ -82,6 +88,12 @@ jobs:
         with:
           bun-version: "1.4.3"
       - uses: extractions/setup-just@v3
+      - name: Let the eval sandbox start
+        # Its test fails here, rather than skips, if bubblewrap cannot create a user namespace.
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Install gitleaks
         run: |
           set -euo pipefail

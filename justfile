@@ -321,6 +321,10 @@ agent-eval *args:
     just eval-dashboards >/dev/null 2>&1 || true
     exit $status
 
+# Create the eval login of a native harness (claude, codex, agy, opencode), kept outside the repository.
+agent-eval-login *args:
+    cd agent && uv run python -m tests.evals.login {{args}}
+
 # Backend tests against the real Postgres in Compose, in a separate *_test database.
 # CI runs this against the Postgres that `just up` starts in the same job.
 # Set GARDEN_TEST_DB to use another test database (its name must end in _test), for example when worktrees run tests in parallel.
