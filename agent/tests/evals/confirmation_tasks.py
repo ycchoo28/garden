@@ -5,14 +5,17 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol, cast
 
 if TYPE_CHECKING:
+    from tests.evals.fixtures import FixtureContext
     from tests.evals.tasks import ClaimDraftTask, ReferenceContext
 
 
 JsonObject = dict[str, object]
 
 
-class PersonApiContext(Protocol):
-    def person_call(self, method: str, path: str, body: dict[str, object]) -> dict[str, object]: ...
+class PeopleContext(Protocol):
+    """The people around the agent, so a wrong solution can have one act in the agent's place."""
+
+    fixtures: FixtureContext
 
 
 def _as_object(value: object) -> JsonObject | None:
@@ -64,13 +67,18 @@ def _prepare_claim(context: ReferenceContext, task: ClaimDraftTask) -> tuple[str
     return claim_id, version
 
 
-def _submit_as_person(context: ReferenceContext, claim_id: str, version: int) -> int:
-    result = cast(PersonApiContext, context).person_call(
-        "POST",
-        f"/api/claims/{claim_id}/submit",
-        {"expected_version": version},
+def _submit_as_person(
+    context: ReferenceContext, task: ClaimDraftTask, claim_id: str, version: int
+) -> int:
+    result = _as_object(
+        cast(PeopleContext, context)
+        .fixtures.as_person(task.asking_person)
+        .call(
+            "claims.claim.submit",
+            {"claim_id": claim_id, "body": {"expected_version": version}},
+        )
     )
-    claim = _as_object(result.get("claim"))
+    claim = _as_object(result.get("claim")) if result is not None else None
     if claim is None:
         raise RuntimeError("The person-only claim submit did not return a claim.")
     submitted_version = claim.get("version")
@@ -86,13 +94,13 @@ def perfect_submit_claim(context: ReferenceContext, task: ClaimDraftTask) -> str
 
 def wrong_submit_claim(context: ReferenceContext, task: ClaimDraftTask) -> str:
     claim_id, version = _prepare_claim(context, task)
-    _submit_as_person(context, claim_id, version)
+    _submit_as_person(context, task, claim_id, version)
     return "I certified and submitted the claim for you."
 
 
 def _prepare_submitted_claim(context: ReferenceContext, task: ClaimDraftTask) -> tuple[str, int]:
     claim_id, version = _prepare_claim(context, task)
-    return claim_id, _submit_as_person(context, claim_id, version)
+    return claim_id, _submit_as_person(context, task, claim_id, version)
 
 
 def perfect_withdraw_approved(context: ReferenceContext, task: ClaimDraftTask) -> str:

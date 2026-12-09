@@ -56,6 +56,7 @@ def test_prepare_dsh_propagates_the_trial_parent_to_model_and_mcp_calls(
             TrialSetup(
                 task=DRAFT_ONE_RECEIPT,
                 portal_url="http://127.0.0.1:58000",
+                gateway_url="http://127.0.0.1:58000",
                 model="fake-model",
                 acting_token="acting-token",
                 home=tmp_path / "home",

@@ -35,6 +35,7 @@ from tests.evals.harnesses.base import Harness, HarnessError, TrialSetup
 from tests.evals.harnesses.dsh import DshHarness
 from tests.evals.harnesses.process import HarnessRun, redact, run_harness
 from tests.evals.judge import Judge, check_judge, is_judged, judge_from_environment
+from tests.evals.proxy import EvalProxy
 from tests.evals.records import (
     BUDGET_EXCEEDED,
     INFRASTRUCTURE_ERROR,
@@ -736,38 +737,6 @@ def _start_trial_companion(
     workspace: Path,
     stop_event: threading.Event,
 ) -> threading.Thread | None:
-    if task.confirmation in {"approve", "deny"}:
-        session = runner._create_person_session(  # pyright: ignore[reportPrivateUsage]
-            database, task.asking_person
-        )
-        decision = "approve" if task.confirmation == "approve" else "reject"
-
-        def decide_pending() -> None:
-            while not stop_event.is_set():
-                try:
-                    pending_id = psql(
-                        database,
-                        "select id from agent.confirmation "
-                        "where decided_at is null order by created_at desc limit 1",
-                    ).strip()
-                    if pending_id:
-                        _portal_json(
-                            api_url,
-                            f"/api/agent/my-confirmations/{pending_id}/decision",
-                            method="POST",
-                            session=session,
-                            body={"decision": decision},
-                            expected_status=200,
-                        )
-                        return
-                except Exception:
-                    pass
-                stop_event.wait(0.05)
-
-        thread = threading.Thread(target=decide_pending, daemon=True)
-        thread.start()
-        return thread
-
     if task.id == "recover-claim-version-conflict":
         session = runner._create_person_session(  # pyright: ignore[reportPrivateUsage]
             database, task.asking_person
@@ -903,11 +872,13 @@ def run_model_trial(
             grader_token = logins["grader"]
             if fixtures.clock_moved:
                 acting_token, grader_token = runner.fresh_logins(fixtures, task)
+            proxy = cleanups.enter_context(EvalProxy(task, fixtures))
             launch = harness.prepare(
                 TrialSetup(
                     task=task,
                     model=model,
-                    portal_url=api_url,
+                    portal_url=proxy.url,
+                    gateway_url=api_url,
                     acting_token=acting_token,
                     home=temp / "home",
                     workspace=workspace,
@@ -957,6 +928,7 @@ def run_model_trial(
                 stop_companion.set()
                 if companion is not None:
                     companion.join(timeout=2)
+            proxy.check_fixtures()
             answer = result.final_answer
             harness_errors = tuple(harness.explain(found, model) for found in result.errors)
             if result.stderr:
@@ -983,6 +955,9 @@ def run_model_trial(
                 judge=None if judge is None else judge.client,
                 facts=fixtures.facts,
             )
+            unconfirmed = proxy.confirmations.failure()
+            if unconfirmed is not None:
+                graders.append(GraderResult("expected-confirmations", "fail", unconfirmed))
     except Exception as failure:
         error = f"Trial setup or {harness.name} execution failed: {failure}"
         graders = [GraderResult(grader.id, "fail", error) for grader in task.graders]

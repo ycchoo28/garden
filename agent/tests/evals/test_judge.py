@@ -179,6 +179,7 @@ def test_dsh_removes_its_web_tools_only_when_the_task_asks(
             task=replace(DRAFT_ONE_RECEIPT, web_tools_off=off),
             model="model-a",
             portal_url="http://127.0.0.1:9",
+            gateway_url="http://127.0.0.1:9",
             acting_token="acting-token",
             home=tmp_path / "home",
             workspace=tmp_path / "workspace",

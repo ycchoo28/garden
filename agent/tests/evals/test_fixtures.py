@@ -32,6 +32,13 @@ CONTRACT: dict[str, object] = {
                 "parameters": [{"name": "month", "in": "query"}],
             }
         },
+        "/api/agent/my-confirmations/{confirmation_id}/decision": {
+            "post": {
+                "operationId": "agent.confirmation.decide",
+                "parameters": [{"name": "confirmation_id", "in": "path"}],
+                "requestBody": {"content": {"application/json": {}}},
+            }
+        },
         "/api/files": {
             "post": {
                 "operationId": "files.file.upload",
@@ -102,6 +109,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._reply(200, {"now": "2027-03-01T00:00:00Z"})
         elif self.path.endswith("/refused/notes"):
             self._reply(409, {"detail": "The version moved on."})
+        elif self.path.endswith("/guarded/notes"):
+            self._reply(428, {"confirmation_id": "c-1"})
         else:
             self._reply(201, {"ok": True})
 
