@@ -4,7 +4,8 @@ Messages are newline-delimited JSON-RPC 2.0. Stdout carries only protocol messag
 to stderr.
 Annotations come from the tool: reads say readOnlyHint, ordinary saves say destructiveHint false,
 and critical routes say destructiveHint true. A critical call also waits for the person's approval
-in the browser, and its link is sent as a log notification meanwhile (ADR 0012).
+in the browser, and its link is sent as a log notification meanwhile (ADR 0012). A client that shows
+no log notifications, such as dsh, still gets the link: the call's result carries it too.
 
 The portal's contract can change during a conversation. A call that does not fit the current input
 schema is answered with the invalid fields and that schema, and the stdio server says when the tool
@@ -294,14 +295,22 @@ def _call(
             if capture_content:
                 _set_result_attributes(span, {"error": invalid})
             return _tool_error(invalid)
+        # What the call told the person while it ran, such as the link to approve it.
+        notices: list[str] = []
+
+        def relay(text: str) -> None:
+            notices.append(text)
+            if notify is not None:
+                notify(text)
+
         try:
-            value = engine.call(tool, arguments, notify=notify, cancel_event=cancel_event)
+            value = engine.call(tool, arguments, notify=relay, cancel_event=cancel_event)
         except GardenError as error:
             span.set_status(Status(StatusCode.ERROR))
             error_body = error.to_dict()["error"]
             if capture_content:
                 _set_result_attributes(span, {"error": error_body})
-            return _tool_error(error_body)
+            return _with_notices(_tool_error(error_body), notices)
         if capture_content:
             _set_result_attributes(span, value)
         note = partial_note(tool.paging, value)
@@ -311,7 +320,14 @@ def _call(
             result["structuredContent"] = value
         if note is not None:
             result["content"].append({"type": "text", "text": note})
-        return result
+        return _with_notices(result, notices)
+
+
+def _with_notices(result: dict[str, Any], notices: list[str]) -> dict[str, Any]:
+    """Add what the call told the person to its result, after the result itself, for clients that
+    do not show log notifications."""
+    result["content"].extend({"type": "text", "text": text} for text in notices)
+    return result
 
 
 def _invalid_arguments(

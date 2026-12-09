@@ -31,6 +31,10 @@ TEMPLATE_NAME = "dsh-config.yml"
 PATCH_NAME = "cordis.patch.yml"
 # The MCP server's arguments when the installer wrote none: `garden mcp`.
 DEFAULT_GARDEN_ARGS = ("mcp",)
+# How long dsh lets one garden tool call run (milliseconds). A critical call waits up to 605 seconds
+# for the person's approval (the confirmation's ten minutes plus the engine's grace), so this is
+# eleven minutes. dsh's own default is 60 seconds, which cancels the call while the person decides.
+TOOL_CALL_TIMEOUT_MS = 660_000
 # A model id as the portal writes it, such as `deepseek-v4-flash` or `vendor/model:free`. Anything
 # else is refused before it reaches the patch.
 MODEL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:+-]{0,199}$")
@@ -85,10 +89,28 @@ def render_patch(
     # Each argument is a JSON string, so the list is a valid YAML flow sequence.
     arguments = ", ".join(json.dumps(argument) for argument in garden_args)
     text = text.replace("{{GARDEN_ARGS}}", arguments)
+    text = _with_tool_call_timeout(text)
     if "GARDEN_SECRET_STORE" in os.environ:
         store = os.environ["GARDEN_SECRET_STORE"]
         env_block = f"\n        env:\n          GARDEN_SECRET_STORE: {json.dumps(store)}"
         text = text.replace(f"args: [{arguments}]", f"args: [{arguments}]{env_block}")
+    return text
+
+
+def _with_tool_call_timeout(text: str) -> str:
+    """Set the garden MCP row's tool call timeout. A template installed before the timeout was in it
+    has no line for it, so the line is added after the row's transport."""
+    value = str(TOOL_CALL_TIMEOUT_MS)
+    if "{{TOOL_CALL_TIMEOUT_MS}}" in text:
+        return text.replace("{{TOOL_CALL_TIMEOUT_MS}}", value)
+    if "toolCallTimeoutMs:" in text:
+        return text
+    lines = text.splitlines(keepends=True)
+    for index, line in enumerate(lines):
+        if line.strip() == "transport: stdio":
+            indent = line[: len(line) - len(line.lstrip())]
+            lines.insert(index + 1, f"{indent}toolCallTimeoutMs: {value}\n")
+            return "".join(lines)
     return text
 
 
