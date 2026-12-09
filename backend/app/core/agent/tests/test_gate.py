@@ -10,7 +10,7 @@ import pytest_asyncio
 from fastapi import APIRouter, Depends
 from httpx import ASGITransport, AsyncClient
 
-from app.core.agent import CONFIRMATION_HEADER, confirm_agent_action
+from app.core.agent import CONFIRMATION_HEADER, ConfirmAction, confirm_agent_action
 from app.core.users import CurrentPerson, current_person, require
 from app.core.users.scope import DataScope
 from app.main import create_app
@@ -42,22 +42,27 @@ gated = APIRouter()
 
 @gated.post(
     "/test/gated",
-    dependencies=[Depends(_as_agent), confirm_agent_action("platform.gate.run")],
+    dependencies=[Depends(_as_agent)],
     **op("platform.gate.run", "Test-only critical action.", confirm=True),
 )
 async def gated_action(
     body: dict[str, str],
     person: Annotated[CurrentPerson, require("users.self")],
+    confirm: Annotated[ConfirmAction, confirm_agent_action("platform.gate.run")],
 ) -> dict[str, str]:
+    await confirm()
     return {"ran": body["name"], "for": str(person.id)}
 
 
 @gated.post(
     "/test/gated-browser",
-    dependencies=[confirm_agent_action("platform.gate.run")],
     **op("platform.gate.browse", "Test-only critical action for browsers.", confirm=True),
 )
-async def gated_browser(body: dict[str, str]) -> dict[str, str]:
+async def gated_browser(
+    body: dict[str, str],
+    confirm: Annotated[ConfirmAction, confirm_agent_action("platform.gate.run")],
+) -> dict[str, str]:
+    await confirm()
     return {"ran": body["name"]}
 
 
