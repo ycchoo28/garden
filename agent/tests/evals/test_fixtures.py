@@ -5,13 +5,15 @@ from __future__ import annotations
 import json
 import threading
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from tests.evals.fixtures import FixtureContext, FixtureError
+from tests.evals.fixtures import EVAL_CLOCK_PATH, FixtureContext, FixtureError
+from tests.shared.paths import REPO
 
 LENA = "lena.fischer@fernhill.example"
 
@@ -96,7 +98,9 @@ class _Handler(BaseHTTPRequestHandler):
             self._reply(302, Location=f"http://portal.test/auth/callback?code={subject}&state=one")
             return
         portal.calls.append(("POST", self.path, self.headers["Cookie"], body))
-        if self.path.endswith("/refused/notes"):
+        if self.path == EVAL_CLOCK_PATH:
+            self._reply(200, {"now": "2027-03-01T00:00:00Z"})
+        elif self.path.endswith("/refused/notes"):
             self._reply(409, {"detail": "The version moved on."})
         else:
             self._reply(201, {"ok": True})
@@ -157,3 +161,26 @@ def test_setup_facts_are_kept_for_the_graders(tmp_path: Path) -> None:
     context.set_up(lambda _: None)
 
     assert context.facts == {"claim_id": "one"}
+
+
+def test_moving_the_clock_signs_everyone_in_again(portal: Portal, tmp_path: Path) -> None:
+    context = FixtureContext(portal.url, tmp_path)
+    context.as_person(LENA).call("things.thing.list")
+
+    assert context.clock_moved is False
+    context.advance(timedelta(days=40))
+    context.set_now(datetime(2027, 3, 1, tzinfo=UTC))
+    context.as_person(LENA).call("things.thing.list")
+
+    assert context.clock_moved is True
+    assert portal.signed_in == [LENA, LENA]
+    moves = [json.loads(body) for _, path, _, body in portal.calls if path == EVAL_CLOCK_PATH]
+    assert moves == [{"advance_seconds": 3456000.0}, {"now": "2027-03-01T00:00:00+00:00"}]
+    with pytest.raises(FixtureError, match="a time with a zone"):
+        context.set_now(datetime(2027, 3, 1))
+
+
+def test_the_clock_path_is_the_one_the_api_mounts() -> None:
+    source = (REPO / "backend" / "app" / "eval_clock.py").read_text(encoding="utf-8")
+
+    assert f'EVAL_CLOCK_PATH = "{EVAL_CLOCK_PATH}"' in source

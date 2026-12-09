@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from email.message import Message
 from http.client import HTTPMessage
 from pathlib import Path
@@ -23,6 +24,7 @@ from garden.engine.client import UploadFile, encode_multipart
 JsonObject = dict[str, object]
 Facts = Mapping[str, object]
 
+EVAL_CLOCK_PATH = "/api/internal/eval-clock"
 _SESSION_COOKIE = "garden_session"
 _TIMEOUT_SECONDS = 60
 
@@ -205,6 +207,17 @@ class Person:
             )
         return reply.json()
 
+    def create_agent_login(self, device: str) -> str:
+        """The token of a new agent login the person approved for a device."""
+        created = _object(
+            self.call("agent.my_login.create", {"body": {"device": device, "expires_in_days": 30}}),
+            "The new agent login",
+        )
+        token = created.get("token")
+        if not isinstance(token, str):
+            raise FixtureError(f"{self.email} got no token for the new agent login.")
+        return token
+
     def _form(self, operation: Operation, values: dict[str, object]) -> tuple[bytes, str]:
         parts: list[UploadFile] = []
         for name in operation.form_fields:
@@ -266,11 +279,36 @@ class FixtureContext:
         self.api_url = api_url.rstrip("/")
         self.workspace = workspace
         self.facts: dict[str, object] = {}
+        self.clock_moved = False
         self._people: dict[str, Person] = {}
         self._operations: dict[str, Operation] | None = None
 
     def as_person(self, email: str) -> Person:
         return self._people.setdefault(email, Person(self, email))
+
+    def set_now(self, now: datetime) -> None:
+        """Set the time the trial's API reads. It keeps running from there."""
+        if now.tzinfo is None:
+            raise FixtureError("The trial clock needs a time with a zone.")
+        self._move_clock({"now": now.isoformat()})
+
+    def advance(self, by: timedelta) -> None:
+        """Move the time the trial's API reads."""
+        self._move_clock({"advance_seconds": by.total_seconds()})
+
+    def _move_clock(self, body: JsonObject) -> None:
+        reply = send(
+            "POST",
+            f"{self.api_url}{EVAL_CLOCK_PATH}",
+            headers={"Content-Type": "application/json"},
+            data=json.dumps(body).encode(),
+        )
+        if reply.status != 200:
+            raise FixtureError(f"The trial clock did not move: HTTP {reply.status}.")
+        self.clock_moved = True
+        # Browser sessions end after idle minutes of the app's time, so everyone signs in again.
+        for person in self._people.values():
+            person.sign_out()
 
     def set_up(self, setup: Setup | None) -> None:
         """Run a task's setup once, after the database clone and before anyone works on it."""

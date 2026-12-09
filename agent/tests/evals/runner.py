@@ -45,6 +45,7 @@ from tests.shared.stack import Services, free_port, psql, wait_for
 from tests.shared.transcript import StepFailed
 
 TEMPLATE_DB = "garden_agent_eval_template"
+GRADER_PERSON = "dev.admin@fernhill.example"
 OWNED_DB = re.compile(r"^garden_agent_eval_(?:template|[a-z0-9-]+)$")
 OUTPUT = AGENT_ROOT / "dist" / "evals"
 RUNS = OUTPUT / "runs"
@@ -251,6 +252,8 @@ def _backend_env(
             "GARDEN_PUBLIC_URL": public_url
             or base_env.get("GARDEN_PUBLIC_URL", "http://localhost:55173"),
             "GARDEN_FILES_ROOT": str(files_root),
+            # Task fixtures may move the time this API reads.
+            "GARDEN_EVAL_CLOCK": "true",
             GEN_AI_CAPTURE_CONTENT_ENV: base_env.get(GEN_AI_CAPTURE_CONTENT_ENV, "SPAN_ONLY"),
         }
     )
@@ -324,7 +327,7 @@ def _start_web(
         raise StepFailed(f"The trial web app exited during startup. See {log}.")
 
 
-def _request_json(
+def _request_json(  # pyright: ignore[reportUnusedFunction]
     url: str,
     *,
     method: str,
@@ -353,37 +356,8 @@ def _request_json(
         ) from error
 
 
-def _create_agent_login(api_url: str, database: str, subject: str, device: str) -> str:
-    browser_token = secrets.token_urlsafe(32)
-    hashed = hashlib.sha256(browser_token.encode()).hexdigest()
-    escaped_subject = subject.replace("'", "''")
-    psql(
-        database,
-        "insert into users.web_session (token_hash, person_id, created_at, last_seen_at) "
-        f"select '{hashed}', id, now(), now() from users.person "
-        f"where subject = '{escaped_subject}'",
-    )
-    if (
-        psql(
-            database,
-            f"select count(*) from users.web_session where token_hash = '{hashed}'",
-        )
-        != "1"
-    ):
-        raise StepFailed(f"The seeded person {subject!r} was not found for the trial Agent login.")
-    status, response = _request_json(
-        f"{api_url}/api/agent/my-logins",
-        method="POST",
-        cookie=f"garden_session={browser_token}",
-        body={"device": device, "expires_in_days": 30},
-    )
-    response_object = _as_object(response)
-    token = response_object.get("token") if response_object is not None else None
-    if status != 201 or not isinstance(token, str):
-        raise StepFailed(
-            f"The API could not create the trial Agent login for {subject!r} (HTTP {status})."
-        )
-    return token
+def _create_agent_login(api_url: str, subject: str, device: str) -> str:
+    return FixtureContext(api_url, Path()).as_person(subject).create_agent_login(device)
 
 
 def _create_person_session(database: str, subject: str) -> str:
@@ -405,6 +379,13 @@ def _create_person_session(database: str, subject: str) -> str:
     ):
         raise StepFailed(f"The seeded person {subject!r} was not found for the browser session.")
     return browser_token
+
+
+def fresh_logins(fixtures: FixtureContext, task: EvalTask) -> tuple[str, str]:
+    """New agent and grader logins, for a trial whose setup moved the clock past the old ones."""
+    acting = fixtures.as_person(task.asking_person).create_agent_login(f"garden-eval-{task.id}")
+    grader = fixtures.as_person(GRADER_PERSON).create_agent_login("garden-eval-grader")
+    return acting, grader
 
 
 def ensure_template(
@@ -478,14 +459,12 @@ def ensure_template(
                     "acting_subject": task.asking_person,
                     "acting": _create_agent_login(
                         api_url,
-                        TEMPLATE_DB,
                         task.asking_person,
                         "garden-eval-task",
                     ),
                     "grader": _create_agent_login(
                         api_url,
-                        TEMPLATE_DB,
-                        "dev.admin@fernhill.example",
+                        GRADER_PERSON,
                         "garden-eval-grader",
                     ),
                 }
@@ -690,6 +669,9 @@ def run_trial(
             write_trial_files(task, workspace)
             fixtures = FixtureContext(api_url, workspace)
             fixtures.set_up(task.setup)
+            acting_token, grader_token = logins["acting"], logins["grader"]
+            if fixtures.clock_moved:
+                acting_token, grader_token = fresh_logins(fixtures, task)
             try:
                 traceparent = EvalTelemetry.traceparent()
                 if isinstance(task, ClaimDraftTask):
@@ -704,7 +686,7 @@ def run_trial(
                         home=temp / "home",
                         workspace=workspace,
                         media=temp / "media",
-                        acting_token=logins["acting"],
+                        acting_token=acting_token,
                         person_session=logins["person_session"],
                         traceparent=traceparent,
                     )
@@ -715,11 +697,11 @@ def run_trial(
                         database=database,
                         home=temp / "home",
                         workspace=workspace,
-                        acting_token=logins["acting"],
+                        acting_token=acting_token,
                         traceparent=traceparent,
                     )
                 before_workspace = snapshot_workspace(workspace)
-                before_claims = snapshot_claims(api_url, logins["acting"])
+                before_claims = snapshot_claims(api_url, acting_token)
                 answer = adapter.run_reference(solution)
                 if isinstance(task, ClaimDraftTask):
                     adapter.verify_confirmations()
@@ -738,13 +720,13 @@ def run_trial(
                 workspace=workspace,
                 before_workspace=before_workspace,
                 api_url=api_url,
-                token=logins["acting"],
+                token=acting_token,
                 before_claims=before_claims,
             )
             graders = grade_task(
                 task,
                 api_url,
-                logins["grader"],
+                grader_token,
                 answer=answer,
                 reference=True,
                 facts=fixtures.facts,

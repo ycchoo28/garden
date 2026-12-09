@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     eval_trial_id: str = Field(
         default="", validation_alias=AliasChoices(GARDEN_EVAL_TRIAL_ID_ENV, "eval_trial_id")
     )
+    # Lets an agent eval trial move the time this API reads. Refused outside dev.
+    eval_clock: bool = False
     # The OpenID Connect issuer that signs people in. Dev uses the fake one in dev/compose.yaml.
     oidc_issuer: str = ""
     oidc_client_id: str = ""
@@ -114,6 +116,12 @@ class Settings(BaseSettings):
     def refuse_fake_oidc_outside_dev(self) -> Self:
         if self.fake_oidc and self.environment != "dev":
             raise ValueError("GARDEN_FAKE_OIDC is only allowed when GARDEN_ENVIRONMENT=dev")
+        return self
+
+    @model_validator(mode="after")
+    def refuse_eval_clock_outside_dev(self) -> Self:
+        if self.eval_clock and self.environment != "dev":
+            raise ValueError("GARDEN_EVAL_CLOCK is only allowed when GARDEN_ENVIRONMENT=dev")
         return self
 
     @model_validator(mode="after")

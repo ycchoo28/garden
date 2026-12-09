@@ -894,13 +894,15 @@ def run_model_trial(
             if "acting_subject" in logins and logins["acting_subject"] != task.asking_person:
                 acting_token = runner._create_agent_login(  # pyright: ignore[reportPrivateUsage]
                     api_url,
-                    database,
                     task.asking_person,
                     f"garden-eval-{task.id}",
                 )
             write_trial_files(task, workspace)
             fixtures = FixtureContext(api_url, workspace)
             fixtures.set_up(task.setup)
+            grader_token = logins["grader"]
+            if fixtures.clock_moved:
+                acting_token, grader_token = runner.fresh_logins(fixtures, task)
             launch = harness.prepare(
                 TrialSetup(
                     task=task,
@@ -975,7 +977,7 @@ def run_model_trial(
             graders = runner.grade_task(
                 task,
                 api_url,
-                logins["grader"],
+                grader_token,
                 answer=answer,
                 reference=False,
                 judge=None if judge is None else judge.client,

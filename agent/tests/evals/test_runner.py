@@ -189,7 +189,7 @@ def test_template_rebuilds_when_recorded_embedder_changes(
     ) -> str:
         return "http://127.0.0.1:1"
 
-    def create_login(_api_url: str, _database: str, _subject: str, _device: str) -> str:
+    def create_login(_api_url: str, _subject: str, _device: str) -> str:
         return "token"
 
     def create_person_session(_database: str, _subject: str) -> str:
