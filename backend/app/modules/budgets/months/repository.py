@@ -10,8 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.budgets.models import MonthClose
 from app.shared.db import get_session
 
-# Closes take this lock first, so two closes of one month never race each other.
+# The ledger lock of ADR 0019. A close takes it exclusively, so two closes never race each other.
+# A claim line change takes it shared before it reads the closed months, so a close waits for the
+# change to commit and a change waits for the close to commit: the two never overlap.
 MONTHS_LOCK = text("select pg_advisory_xact_lock(hashtext('budgets.months'))")
+MONTHS_LOCK_SHARED = text("select pg_advisory_xact_lock_shared(hashtext('budgets.months'))")
 
 
 class MonthRepository:
@@ -23,6 +26,9 @@ class MonthRepository:
 
     async def lock_months(self) -> None:
         _ = await self._session.execute(MONTHS_LOCK)
+
+    async def lock_months_shared(self) -> None:
+        _ = await self._session.execute(MONTHS_LOCK_SHARED)
 
     def add(self, row: MonthClose) -> None:
         self._session.add(row)

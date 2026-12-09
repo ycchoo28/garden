@@ -29,6 +29,15 @@ class MonthsService:
         """The months, out of these YYYY-MM values, that are closed."""
         return await self._repo.closed_among(months)
 
+    async def closed_among_for_change(self, months: frozenset[str]) -> frozenset[str]:
+        """The closed months among these, holding the ledger lock shared until the caller commits.
+
+        A close of any month waits until the change commits, so a change that found its months
+        open never lands in a month that closed meanwhile.
+        """
+        await self._repo.lock_months_shared()
+        return await self._repo.closed_among(months)
+
     async def close_month(
         self, caller: CurrentPerson, *, year_month: str, reason: str
     ) -> MonthClose:

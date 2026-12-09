@@ -30,6 +30,7 @@ Claims reads whether a month is closed through a port that this module provides 
 - Managers read only their own department's lines; a request for another department is refused with 403.
 - Month close is recorded with a reason and never reverts (ADR 0019).
   Claims refuses to add, void or submit a claim line dated in a closed month.
+  A close takes the `budgets.months` advisory lock exclusively, and the claims port takes it shared in the claim's transaction, so a close never overlaps a claim line change.
 - Variance is the budget minus the actual spend, and the actual spend is approved claim lines only.
 - Budgets owns the fixed `CATEGORIES` contract used to validate Budget and Claim lines.
   `budgets.category.read` exposes the category list to employees and agents without granting `budgets.view`.
