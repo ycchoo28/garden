@@ -24,6 +24,7 @@ Import from `app.core.agent` only: `router`, `ROLES`, `PERMISSIONS`, `confirm_ag
 - `GET /api/agent/cli/authorize` (no sign-in): starts a CLI login and redirects the browser to the identity provider.
 - `POST /api/agent/cli/approvals` (no sign-in): finishes a CLI login with the code and the PKCE verifier, and answers the token once.
 - `GET /api/agent/my-logins` (`agent.logins.view`): the caller's CLI logins, newest first.
+- `POST /api/agent/my-logins` (`agent.logins.create`, browser only): creates an Agent login for a hosted agent and answers its token once.
 - `POST /api/agent/my-logins/{login_id}/sign-out` (`agent.logins.revoke`, browser only): revokes one of the caller's CLI logins.
 - `DELETE /api/agent/cli/token` (`users.self`, CLI login only): ends the CLI login this call was made with. `garden logout` calls it.
 - `GET /api/agent/my-confirmations/{confirmation_id}` (`users.self`): one confirmation and its status.
@@ -32,6 +33,7 @@ Import from `app.core.agent` only: `router`, `ROLES`, `PERMISSIONS`, `confirm_ag
 - `GET /api/agent/model/v1/models` (`agent.model.use`): the models the gateway forwards, and `default` when a default model is configured.
 - `POST /api/agent/model/v1/chat/completions` (`agent.model.use`): an OpenAI chat completion for a model on the allowlist, returning JSON or `text/event-stream` when `stream: true`.
 - `GET /api/agent/model/my-usage` (`agent.model_usage.view`): the caller's requests and tokens today, with the daily allowance.
+- `POST /api/agent/mcp` (Agent login bearer token): the hosted MCP endpoint over stateless Streamable HTTP, off unless `GARDEN_AGENT_MCP_ENABLED` is set (ADR 0028).
 
 Critical routes declare a `ConfirmAction` parameter with `confirm_agent_action(...)` and await it first in the handler.
 FastAPI has by then checked the sign-in, the permission and the request, so an invalid request answers 401, 403 or 422 and asks for no approval.
