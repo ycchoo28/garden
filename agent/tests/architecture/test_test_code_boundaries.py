@@ -1,11 +1,12 @@
-"""Test code has one home, and product code never imports it (ADR 0029).
+"""Test and eval code has its own homes, and product code never imports it (ADR 0029).
 
 Product code is the agent package, the agent's build scripts and installers, and the backend's app
-package. A `tests` folder inside those trees is test code and is exempt. Inside the tests, shared
-test code imports neither the end-to-end run nor the evals.
+package. A `tests` folder inside those trees is test code and is exempt. The agent's `tests` and
+`evals` packages are never imported by product code. Inside the tests, shared test code imports
+neither the end-to-end run nor the evals.
 
-Only absolute imports are checked. A relative import cannot reach a top-level `tests` package from
-inside `garden` or `app`, so it never hits this rule.
+Only absolute imports are checked. A relative import cannot reach a top-level `tests` or `evals`
+package from inside `garden` or `app`, so it never hits this rule.
 """
 
 from __future__ import annotations
@@ -21,9 +22,9 @@ REPO = Path(__file__).resolve().parents[3]
 PRODUCT_PYTHON = ("agent/src", "agent/scripts", "backend/app")
 INSTALLERS = "agent/install"
 SHARED = "agent/tests/shared"
-# A reference to the tests folder in an installer: a path such as `agent/tests/x.py` or
-# `tests\x.py`, or a module such as `tests.e2e`. Installers never run test code.
-INSTALLER_REFERENCE = re.compile(r"(?<!\w)tests[/\\.]\w")
+# A reference to the tests or evals folder in an installer: a path such as `agent/tests/x.py` or
+# `evals\x.py`, or a module such as `tests.e2e`. Installers never run test or eval code.
+INSTALLER_REFERENCE = re.compile(r"(?<!\w)(?:tests|evals)[/\\.]\w")
 
 
 def _under(name: str, package: str) -> bool:
@@ -53,7 +54,7 @@ def product_violations(repo: Path) -> list[str]:
     violations: list[str] = []
     for path in product_python_files(repo):
         for line, name in absolute_imports(path):
-            if _under(name, "tests"):
+            if _under(name, "tests") or _under(name, "evals"):
                 violations.append(f"{path.relative_to(repo)}:{line} imports {name}")
     return violations
 
@@ -74,7 +75,7 @@ def shared_violations(repo: Path) -> list[str]:
     violations: list[str] = []
     for path in sorted((repo / SHARED).rglob("*.py")):
         for line, name in absolute_imports(path):
-            if _under(name, "tests.e2e") or _under(name, "tests.evals"):
+            if any(_under(name, banned) for banned in ("tests.e2e", "tests.evals", "evals")):
                 violations.append(f"{path.relative_to(repo)}:{line} imports {name}")
     return violations
 
@@ -100,7 +101,7 @@ def tree(tmp_path: Path) -> Path:
         "agent/install/install.sh": "echo installed\n",
         "agent/tests/shared/stack.py": "",
         "agent/tests/e2e/run.py": "",
-        "agent/tests/evals/grade.py": "",
+        "agent/evals/grade.py": "",
         "backend/app/core/agent/service.py": "",
         "backend/app/modules/alpha/tests/test_fixture.py": "",
     }
@@ -122,6 +123,7 @@ def write(tree: Path, relative: str, code: str) -> None:
         ("agent/src/garden/cli/app.py", "import tests.shared.stack"),
         ("agent/src/garden/cli/app.py", "def run():\n    from tests.shared.stack import api"),
         ("agent/scripts/build_zipapp.py", "from tests import e2e"),
+        ("agent/src/garden/cli/app.py", "from evals.grading import grading"),
         ("backend/app/core/agent/service.py", "from tests.fakes import FakeIdentity"),
         ("backend/app/core/agent/service.py", "import tests.support"),
     ],
@@ -129,7 +131,7 @@ def write(tree: Path, relative: str, code: str) -> None:
 def test_product_code_importing_test_code_fails(tree: Path, relative: str, code: str) -> None:
     write(tree, relative, code)
     violations = product_violations(tree)
-    assert violations and relative in violations[0] and "tests" in violations[0]
+    assert violations and relative in violations[0] and "imports" in violations[0]
 
 
 def test_installer_referring_to_test_code_fails(tree: Path) -> None:
@@ -143,8 +145,8 @@ def test_installer_referring_to_test_code_fails(tree: Path) -> None:
     "code",
     [
         "from tests.e2e.run import main",
-        "import tests.evals.grade",
-        "def helper():\n    from tests.evals import grade",
+        "import evals.grade",
+        "def helper():\n    from evals import grade",
     ],
 )
 def test_shared_test_code_importing_e2e_or_evals_fails(tree: Path, code: str) -> None:
@@ -163,7 +165,7 @@ def test_shared_test_code_importing_e2e_or_evals_fails(tree: Path, code: str) ->
         # Test folders inside product trees are test code and may import the test helpers.
         ("backend/app/modules/alpha/tests/test_fixture.py", "from tests.fakes import FakeIdentity"),
         ("agent/tests/e2e/run.py", "from tests.shared.stack import api"),
-        ("agent/tests/evals/grade.py", "from tests.shared.transcript import Run"),
+        ("agent/evals/grade.py", "from tests.shared.transcript import Run"),
         ("agent/tests/shared/stack.py", "from tests.shared.transcript import Run"),
     ],
 )

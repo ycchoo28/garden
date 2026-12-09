@@ -14,11 +14,13 @@ It never imports the portal backend, and it is not part of the server image.
   - `mcp/` serves tools over stdio.
   - `shared/` holds settings, errors, JSON guards and terminal output.
   - `skills/` holds the `SKILL.md` files that ship inside the package.
-- `tests/`: all agent test code. The process-level tests sit at the top, run against `tests/shared/fake_portal.py`, a small stand-in for the portal.
+- `evals/`: the agent evals (see its README). They are not packaged.
+- `tests/`: all agent test code.
+  - `tests/unit/<package>/`: the process-level tests, one folder per package of `src/garden/` and `unit/install/` for the installers. Many run against `tests/shared/fake_portal.py`, a small stand-in for the portal.
   - `tests/shared/`: test-only helpers shared by the other kinds of test (see its README).
   - `tests/e2e/`: the end-to-end run (`just agent-e2e`) and its model-step tests.
-  - `tests/evals/`: reserved for the agent evals.
-  - `tests/architecture/`: the static checks, including the rule that product code never imports test code.
+  - `tests/evals/`: the tests of the eval code.
+  - `tests/architecture/`: the static checks, including the rule that product code never imports eval or test code.
 - `install/install.sh` and `install/install.ps1`: the installers.
 - `install/dsh/cordis.patch.yml`: the template for dsh's home patch. `garden dsh-config` fills it in from the portal.
 - `scripts/build_zipapp.py`: builds `dist/garden.pyz`, the one file the portal serves.
@@ -105,8 +107,8 @@ $env:GARDEN_API_URL = 'https://<portal>'; irm https://<portal>/api/agent/downloa
 
 ## Tests
 
-- `test_dsh.py`: the launcher text, the patch contents, the default model following the portal, a portal that cannot be reached keeping the last patch, and a refusal stopping dsh.
-- `test_install.py`: a zipapp built from the source and a stand-in dsh bundle, served with the manifest, installed unattended, then signed in and checked. It also checks the text of both installers, since `pwsh` is not part of CI.
+- `unit/dsh/test_dsh.py`: the launcher text, the patch contents, the default model following the portal, a portal that cannot be reached keeping the last patch, and a refusal stopping dsh.
+- `unit/install/test_install.py`: a zipapp built from the source and a stand-in dsh bundle, served with the manifest, installed unattended, then signed in and checked. It also checks the text of both installers, since `pwsh` is not part of CI.
 
 The installer tests build the zipapp from the source under the test interpreter, so they need no network.
 The full vendored build (`just agent-build`) needs the package index for its Windows pass.

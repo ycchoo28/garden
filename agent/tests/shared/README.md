@@ -9,6 +9,6 @@ plumbing. Nothing under this folder ships.
 
 Rules, enforced by `agent/tests/architecture/test_test_code_boundaries.py`:
 
-- Shared test code imports neither `tests.e2e` nor `tests.evals`.
+- Shared test code imports neither `tests.e2e`, `tests.evals` nor `evals`.
 - Product code (`agent/src`, the agent's build scripts and installers, and `backend/app`) never
-  imports test code.
+  imports test or eval code.

@@ -20,8 +20,11 @@ def test_scaffold_eval_creates_valid_standards_compliant_files(tmp_path: Path) -
         "split-hotel-receipt",
         area="claims",
         suite="regression",
-        evals_dir=tmp_path,
+        evals_dir=tmp_path / "evals",
+        tests_dir=tmp_path / "tests",
     )
+    assert task_path.parent == tmp_path / "evals" / "claims"
+    assert test_path.parent == tmp_path / "tests" / "claims"
     assert task_path.name == "task_split_hotel_receipt.py"
     assert test_path.name == "test_task_split_hotel_receipt.py"
     task_source = task_path.read_text(encoding="utf-8")
@@ -38,7 +41,7 @@ def test_scaffold_eval_creates_valid_standards_compliant_files(tmp_path: Path) -
 
 def test_scaffold_eval_rejects_invalid_id_and_overwrite(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="kebab-case"):
-        NEW_EVAL.scaffold_eval("Bad_Name", evals_dir=tmp_path)
-    NEW_EVAL.scaffold_eval("valid-eval-id", evals_dir=tmp_path)
+        NEW_EVAL.scaffold_eval("Bad_Name", evals_dir=tmp_path, tests_dir=tmp_path)
+    NEW_EVAL.scaffold_eval("valid-eval-id", evals_dir=tmp_path, tests_dir=tmp_path / "tests")
     with pytest.raises(FileExistsError):
-        NEW_EVAL.scaffold_eval("valid-eval-id", evals_dir=tmp_path)
+        NEW_EVAL.scaffold_eval("valid-eval-id", evals_dir=tmp_path, tests_dir=tmp_path / "tests")
