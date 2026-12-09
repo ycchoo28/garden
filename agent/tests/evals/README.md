@@ -12,7 +12,8 @@ just agent-eval --reference --fake-embedding
 ```
 
 Reference mode requires each selected task to provide both `perfect` and `wrong` solutions, which run against the same Garden tools and real trial API used by model runs.
-Each attempt gets a fresh clone of the seeded template database, an API process and a sealed home and workspace.
+Each attempt gets a fresh clone of a seeded template database, an API process and a sealed home and workspace.
+Knowledge tasks are cloned from a template with the demo data, and other tasks from one with the base seed only.
 The fake embedder is deterministic, runs on an isolated loopback port and does not download a model.
 Without `--fake-embedding`, a knowledge run reuses the configured embedding service or starts it with `just embedding-up` if it must download the pinned model.
 Use `--no-embedding` to skip selected knowledge tasks that require embeddings.
@@ -66,6 +67,33 @@ Prompt and harness standards (enforced by [`test_eval_standards.py`](test_eval_s
 - Give each task a stable id and an `area` that groups related work in the dashboard.
 - Set `suite` to `capability` for a newly measured ability or `regression` for a known behavior being protected.
 
+## Set up a task's world
+
+A task that needs more than the seed says so on the task itself, and the runner treats every task alike.
+
+- `setup(context: FixtureContext)` runs once per trial, after the database clone and before the agent or reference solution starts, the same way in every harness and in reference mode.
+- `context.as_person(email).call(operation_id, arguments)` calls the real API as that person, signed in with a browser session, so permissions, rules and audit apply as they do to them.
+  Arguments are those of the agent tool: path and query parameters by name, a JSON body in `body`, and a local path for a file field.
+  The calls do not count toward the agent's tool calls or save limit.
+- `context.workspace` holds the files the prompt names.
+- `context.set_now(moment)` and `context.advance(duration)` move the time the trial API reads.
+  The agent, the fixtures and the graders all see it.
+  Database defaults such as `now()` and the background worker keep the real time.
+- What `setup` or a trigger returns is merged into `context.facts`, which state graders receive as `facts`.
+
+`during` makes something happen while the agent works:
+
+```text
+during=(After("claims.claim.create", add_the_portal_line, nth=1),)
+```
+
+After the agent's nth successful call to that operation, the runner's proxy runs `add_the_portal_line(context, call)`, where `call.response` is what the API answered, and only then gives the agent the response.
+A confirmation needs no trigger: when the API answers 428, the asking person approves or rejects through the confirmation API, as the task's `confirmation` says.
+
+Never write rows with SQL: [`test_eval_standards.py`](test_eval_standards.py) fails when anything but the runner's database lifecycle reaches it, or when a runner module singles out a task id.
+If the API cannot express the state a task needs, that is a gap in the API ([ADR 0032](../../../docs/adr/0032-agents-can-do-everything-the-screens-do.md)).
+[`task_20.py`](task_20.py) shows both `setup` and `during`.
+
 ## Add a grader
 
 Every grader has a stable `id` and returns a result with a `pass`, `fail` or `unknown` verdict and a short reason.
@@ -84,8 +112,9 @@ The claim grader in `grading.py` shows API-backed state checks, while [`knowledg
 Give every task selected by reference mode both a `perfect` solution and a `wrong` solution that demonstrates behavior the grader must reject.
 The runner fails setup if either reference variant is missing.
 Solutions receive a `ReferenceContext` and the typed task, call Garden tools through `context.call(...)`, and return the agent's final answer.
-Use `person_call(...)` when a reference solution must perform a person-only API action.
-The context supplies a fresh trial API, signed-in Agent login, database and workspace for each attempt.
+The context supplies the trial's API through the eval proxy, a signed-in Agent login and a workspace.
+Put the state a task starts from in its `setup`, so that model trials get it too, and not in a solution.
+A `wrong` solution that needs a person to act in the agent's place uses `context.fixtures.as_person(...)`.
 Reference solutions do not call a model, but they exercise the real tool and grader path so they can prove that a grader accepts the intended outcome and rejects the counterexample.
 
 For a new task, add both reference variants when the boundary has a meaningful negative case.

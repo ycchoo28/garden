@@ -32,6 +32,14 @@ flowchart LR
 ```
 
 The trial database is disposable and separate from the developer database.
+
+## The trial world
+
+A task declares what its world holds before the agent starts (`setup`) and what happens while it works (`during`), and its fixtures act through the real API as named people ([ADR 0036](adr/0036-eval-fixtures-act-as-people.md), [how to write them](../agent/tests/evals/README.md#set-up-a-tasks-world)).
+The agent's MCP server talks to a proxy that the runner owns, in every harness and in reference mode.
+The proxy runs a trigger, or has the asking person answer a confirmation, after the API has answered and before the agent sees the answer.
+dsh's model requests go to the trial API directly.
+The trial API runs with `GARDEN_EVAL_CLOCK`, which lets fixtures move its time; settings refuse it outside `dev`.
 Reference runs provide repeatable checks for the task and graders, while real-model runs compare configured models across repeated attempts.
 The terminal output and JSON summary remain available if OpenObserve cannot accept telemetry.
 
