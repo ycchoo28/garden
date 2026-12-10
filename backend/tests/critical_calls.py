@@ -81,13 +81,19 @@ def _constrained(schema: dict[str, Any]) -> bool:
     return schema.get("type") != "string" or bool({"format", "pattern", "enum"} & schema.keys())
 
 
-def critical_calls(app: FastAPI) -> dict[str, tuple[Call, list[Call]]]:
-    """For each critical operation: one valid call, and every way this test can break it."""
+def critical_calls(app: FastAPI, *, by_agent: bool = False) -> dict[str, tuple[Call, list[Call]]]:
+    """For each critical operation: one valid call, and every way this test can break it.
+
+    `by_agent` leaves out an operation whose permission no agent may hold, such as an erase.
+    """
     contract = app.openapi()
+    agent_allowed = {p.name for p in app.state.permissions if p.agent_allowed}
     found: dict[str, tuple[Call, list[Call]]] = {}
     for path, methods in contract["paths"].items():
         for method, operation in methods.items():
             if not operation.get("x-agent", {}).get("confirm"):
+                continue
+            if by_agent and operation.get("x-permission") not in agent_allowed:
                 continue
             parameters = operation.get("parameters", [])
             in_path = {p["name"]: p["schema"] for p in parameters if p["in"] == "path"}

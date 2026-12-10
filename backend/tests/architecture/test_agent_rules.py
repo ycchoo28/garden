@@ -58,10 +58,9 @@ LEGACY_CONFIRM: frozenset[str] = frozenset(
         "knowledge.batch.cancel",
         "knowledge.batch.reject",
         "knowledge.batch.submit",
-        "knowledge.document.erase",
     }
 )
-LEGACY_CONFIRM_COUNT = 7
+LEGACY_CONFIRM_COUNT = 6
 
 # Rule 13: the problem schema does not declare `code` yet, and these files raise problems without
 # one. The count is exact, so it must be lowered as problems gain a code.
