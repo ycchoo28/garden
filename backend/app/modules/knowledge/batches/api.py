@@ -24,6 +24,7 @@ from app.modules.knowledge.schemas import (
 from app.shared.operations import op
 
 UNDO_OPERATION = "knowledge.batch.undo"
+ERASE_OPERATION = "knowledge.document.erase"
 
 router = APIRouter()
 
@@ -225,17 +226,19 @@ async def undo_batch(
     "/collections/{collection_id}/documents/erase",
     status_code=204,
     **op(
-        "knowledge.document.erase",
+        ERASE_OPERATION,
         "Erase a document from every batch of a collection, from search and from file storage. "
         "Only a person may do this, with a reason.",
         tool=False,
-        confirm=False,
+        confirm=True,
     ),
 )
 async def erase_document(
     collection_id: uuid.UUID,
     body: KnowledgeEraseIn,
-    person: Annotated[CurrentPerson, require("knowledge.document.erase")],
+    person: Annotated[CurrentPerson, require(ERASE_OPERATION)],
+    confirm: Annotated[ConfirmAction, confirm_agent_action(ERASE_OPERATION)],
     service: Annotated[BatchesService, Depends(get_batches_service)],
 ) -> None:
+    await confirm()
     await service.erase_document(person, collection_id, body)
