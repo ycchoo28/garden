@@ -82,3 +82,4 @@ A module with a chain gains a small amount of state logic in its service and one
 The screens need one shared dialog and card, driven by the field.
 An agent that follows the rule guides the person through a chain without taking steps they did not ask for.
 [docs/agent-api.md](../agent-api.md) (rule 19) and the checklist in [docs/code-patterns.md](../code-patterns.md#routes-agents-can-use) carry the rule for route design.
+Knowledge import batches are the first module to implement `next_steps`, using `app.shared.next_steps` on the backend and `NextStepCard` and `NextStepDialog` in `frontend/src/shared/ui`.

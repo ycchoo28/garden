@@ -1,6 +1,7 @@
 # 0011. Operation declarations
 
 Status: Accepted, 2026-11-03.
+Extended by [ADR 0027](0027-architecture-enforcement.md) (`confirm` is required with no default) and [ADR 0035](0035-every-list-declares-how-it-stays-small.md) (`collections` declares every response list as `x-collections`).
 
 ## Context
 

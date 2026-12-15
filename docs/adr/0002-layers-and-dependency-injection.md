@@ -1,6 +1,7 @@
 # 0002. Layers and dependency injection
 
 Status: Accepted, 2026-11-03.
+Enforcement was refined by [ADR 0027](0027-architecture-enforcement.md): `scripts/check_backend_architecture.py` enforces the four layers, while Import Linter enforces Core and Shared direction.
 
 ## Context
 

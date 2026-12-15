@@ -17,7 +17,7 @@ Garden keeps these rules in the repository:
 - Import contracts in `backend/pyproject.toml` stop core modules from importing business modules, and `scripts/check_backend_architecture.py` enforces the four layers of each module ([ADR 0002](docs/adr/0002-layers-and-dependency-injection.md), [ADR 0027](docs/adr/0027-architecture-enforcement.md)).
 - The API contract carries each route's permission as `x-permission` and its agent metadata as `x-agent`, and the `garden` command and MCP server build their tools from that contract ([ADR 0023](docs/adr/0023-cli-discovery-and-mcp.md)).
 - Every permission states whether an agent may hold it, with no default ([ADR 0022](docs/adr/0022-agent-login-permissions.md)).
-- A critical action taken by an agent waits for the person's approval in the browser, and the approval is bound to that one request ([ADR 0012](docs/adr/0012-confirmation-gate.md)).
+- A critical action taken by an agent waits for the person's confirmation in the browser, and the confirmation is bound to that one request ([ADR 0012](docs/adr/0012-confirmation-gate.md)).
 - `just new-module` creates a module from one template, and CI builds a throwaway module from it and runs the full check on that module ([ADR 0013](docs/adr/0013-scaffold.md)).
 - Every business change writes its audit row in the same transaction ([ADR 0008](docs/adr/0008-audit-in-the-same-transaction.md)).
 - The rules for working in the repository are in [AGENTS.md](AGENTS.md), and the decisions behind them are in [docs/adr](docs/adr/README.md).
@@ -140,8 +140,8 @@ Both installers supply Python and Node when needed.
 Add the printed bin directory to PATH if your shell does not already include it.
 The services run until Ctrl+C, which stops only the demo's child processes; the local Compose dependencies stay available for the next run.
 Run `just demo-clean` to stop the demo processes and remove this clone's Compose containers, network and volumes.
-That command keeps Garden tools, installs, the CLI login and `.env`.
-Run `just demo-uninstall` to try revoking the CLI login, stop the demo, remove the Docker image and files recorded in the Garden install manifest, and restore only user PATH entries that Garden added.
+That command keeps Garden tools, installs, the local Agent login and `.env`.
+Run `just demo-uninstall` to try revoking the Agent login, stop the demo, remove the Docker image and files recorded in the Garden install manifest, and restore only user PATH entries that Garden added.
 The recipe automatically drops local credentials if the portal cannot confirm sign-out, so it also recovers when the demo was already stopped or the installed Garden CLI is outdated or missing.
 Run uninstall before stopping the demo if you want the portal to confirm sign-out; otherwise its server-side session remains active until it expires or is revoked in the portal.
 When passing cleanup flags through Just, put `--` before the recipe name, for example `just -- demo-uninstall --yes --remove-env`.
@@ -222,7 +222,7 @@ Use a private window for each person, because each browser keeps one session.
    `submit` is not a command for the agent, because the route is marked `tool: false` and certifying and submitting are person-only, so the command stops with an argument error.
    Through MCP, the same call returns `Tool not available`.
    The agent can add a claim line too, once it has uploaded the receipt with `garden files file upload --path <receipt> --json`.
-   The person adds the line in the browser.
+   The person certifies and submits the claim in the browser.
 4. **A gated month close in Budgets (about 40 seconds).**
    On a terminal as Lena Fischer, close last month, which the demo seed leaves open (here 2026-10):
 
@@ -313,7 +313,10 @@ Run `just` with no arguments to list them.
 | --- | --- |
 | `just setup` | Creates `.env` from `.env.example` and installs the dependencies for the backend, the agent and the frontend. |
 | `just demo-web` | Starts Postgres and the fake sign-in provider, migrates, seeds the demo data, then starts the API, the worker and the web app. |
+| `just demo-clean` | Stops this clone's demo processes and removes its Compose containers, network and volumes. |
+| `just demo-uninstall` | Revokes or drops the local Agent login and removes this clone's recorded install and demo artifacts. |
 | `just demo-e2e` | Verify both demo commands with isolated test databases, ports and homes. |
+| `just wsl-accept` | Runs the WSL/Linux demo acceptance harness (`preflight`, `browser-check` or `run`). |
 | `just demo` | Set up the model, publish and install agents, sign in, verify garden and dsh, then run the portal. |
 | `just up` | Starts Postgres and the fake sign-in provider in Docker Compose, and waits until they are healthy. |
 | `just migrate` | Applies the Alembic migrations and creates the job queue tables when they are missing. |
@@ -327,15 +330,20 @@ Run `just` with no arguments to list them.
 | `just test` | Runs the backend and agent tests against a `*_test` database in Postgres. |
 | `just e2e` | Runs the browser tests against a fresh `garden_e2e` database. It needs Chromium and the fake sign-in provider. |
 | `just api` | Regenerates the OpenAPI contract and the frontend client. Never edit those files by hand. |
-| `just api-check` | Regenerates them and fails if that changes any file. |
+| `just api-check` | Compares freshly generated API artifacts in temporary storage and fails if committed files are stale, without touching the working tree. |
+| `just architecture-check` | Runs the static architecture checks (Shared, frontend, reporting contracts, authoring and agent architecture) without Postgres. |
+| `just guardrail-test` | Runs the command-level permitted and prohibited guardrail fixture suite (`scripts/tests`). |
 | `just new-module <name>` | Scaffolds a business module, registers it, and regenerates the contract and client. Add `--list` to start it with a paged list. |
+| `just new-eval <task-id>` | Scaffolds a new agent eval task and unit test following the repo's grader standards. |
 | `just hooks` | Installs the pinned lefthook and its commit hooks. Run it once after cloning. |
 | `just backend-check`, `just agent-check`, `just frontend-check` | Run the format, lint and type checks of one part. |
 | `just agent-build` | Builds `agent/dist/garden.pyz`, the zipapp the installer fetches. |
 | `just agent-install-test` | Runs the installer unattended against the fake portal. It needs no network. |
 | `just agent-dsh-bundle` | Builds the dsh bundles for Linux and Windows. It needs network access to the npm registry. |
 | `just agent-publish` | Copies the installer files, the zipapp and the dsh bundles into `GARDEN_AGENT_DOWNLOADS_DIR`. |
+| `just agent-e2e`, `just agent-e2e-serve` | Runs the full agent installer and confirmation end-to-end suite against an isolated portal (or holds it up for a hand test from Windows). |
 | `just agent-eval [flags]` | Runs model trials or scripted reference trials, then writes a JSON summary and exports telemetry to OpenObserve when available. |
+| `just agent-eval-login <harness>` | Creates and verifies the separate eval login for a native harness (`claude`, `codex`, `agy` or `opencode`). |
 | `just eval-ui` | Starts or reuses local OpenObserve and opens its UI. Log in as `root@example.com`; its generated password is kept in the ignored `var/openobserve.env` file. |
 | `just eval-dashboards` | Applies the checked-in OpenObserve dashboards and regression alert. |
 | `just eval-down` | Stops OpenObserve while keeping its named data volume and generated password. |
@@ -367,7 +375,7 @@ The available options are:
 | `--junitxml <path>` | Writes a JUnit report for a reference run; it requires `--reference`. |
 
 `--harness`, `--model`, `--effort` and `--allow-same-family-judge` cannot be combined with `--reference`.
-Knowledge tasks that use a real LLM judge need `GARDEN_EVAL_JUDGE_URL`, `GARDEN_EVAL_JUDGE_KEY` and `GARDEN_EVAL_JUDGE_MODEL`, or `GARDEN_EVAL_JUDGE=claude` ([the judge settings](docs/agent-evals.md#the-judge)).
+Tasks that grade answers with an LLM judge need `GARDEN_EVAL_JUDGE_URL`, `GARDEN_EVAL_JUDGE_KEY` and `GARDEN_EVAL_JUDGE_MODEL`, or `GARDEN_EVAL_JUDGE=claude` ([the judge settings](docs/agent-evals.md#the-judge)).
 Read the [eval authoring guide](agent/evals/README.md) to add tasks, graders and reference solutions.
 The [agent eval design](docs/agent-evals.md) shows the runner flow, the OpenObserve grid and a trial trace thread.
 
@@ -402,6 +410,8 @@ Add a button there when you add a person to the seed.
 - [AGENTS.md](AGENTS.md) is the working guide for coding agents and people who change the code.
 - [GLOSSARY.md](GLOSSARY.md) defines the domain words, and the terms to avoid.
 - [docs/code-patterns.md](docs/code-patterns.md) shows how backend and frontend code is laid out.
+- [docs/agent-api.md](docs/agent-api.md) explains the rules for routes agents can use.
+- [docs/architecture-review.md](docs/architecture-review.md) maps each architecture rule to its enforcement and lists the ownership review questions.
 - [docs/ui.md](docs/ui.md) covers the frontend shell, theme tokens and colour rules.
 - [docs/adr/README.md](docs/adr/README.md) lists the architecture decisions.
 

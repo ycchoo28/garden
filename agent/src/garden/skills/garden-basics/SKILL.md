@@ -66,7 +66,7 @@ Each module's skill lists its step kinds and the tool for each.
 
 ## Errors
 
-Errors say what went wrong and what to do next in the `fix` field.
+Errors carry a stable `code` (such as `claim_not_found` or `staged_result_changed`), explain what went wrong in `detail`, and say what to do next in `fix`.
 A 403 means the person does not have the permission.
 A 429 means you have made too many requests for now, so wait a minute.
 

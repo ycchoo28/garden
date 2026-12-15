@@ -1,7 +1,7 @@
 # Agent eval design and views
 
 Garden's evals test whether an agent completes a user task through the real Garden API, with the right state and boundaries.
-The eval runner lives under [`agent/evals/`](../agent/evals/README.md), and its decisions are recorded in [ADR 0029](adr/0029-own-agent-eval-system.md), [ADR 0030](adr/0030-agent-trace-contract.md), [ADR 0031](adr/0031-openobserve-for-evals-and-agent-telemetry.md) and [ADR 0034](adr/0034-agent-evals-run-in-several-harnesses.md).
+The eval runner lives under [`agent/evals/`](../agent/evals/README.md), and its decisions are recorded in [ADR 0029](adr/0029-own-agent-eval-system.md), [ADR 0030](adr/0030-agent-trace-contract.md), [ADR 0031](adr/0031-openobserve-for-evals-and-agent-telemetry.md), [ADR 0034](adr/0034-agent-evals-run-in-several-harnesses.md) and [ADR 0036](adr/0036-eval-fixtures-act-as-people.md).
 
 ## Design
 
@@ -39,7 +39,7 @@ A task declares what its world holds before the agent starts (`setup`) and what 
 The agent's MCP server talks to a proxy that the runner owns, in every harness and in reference mode.
 The proxy runs a trigger, or has the asking person answer a confirmation, after the API has answered and before the agent sees the answer.
 dsh's model requests go to the trial API directly.
-The trial API runs with `GARDEN_EVAL_CLOCK`, which lets fixtures move its time; settings refuse it outside `dev`.
+The trial API runs with `GARDEN_EVAL_CLOCK`, which lets fixtures move request time while background jobs (such as knowledge batch preparation) and database defaults (`now()`) keep real time; settings refuse it outside `dev`, and `backend/tests/test_eval_clock.py` proves it adds only the unguarded clock route.
 Reference runs provide repeatable checks for the task and graders, while real-model runs compare configured models across repeated attempts.
 The terminal output and JSON summary remain available if OpenObserve cannot accept telemetry.
 
@@ -167,6 +167,7 @@ The gateway answers 502 for every upstream refusal, so after such a trial the ru
 Claude Code runs headless with `--output-format=stream-json`, a trial `CLAUDE_CONFIG_DIR`, only the generated MCP config, no settings sources, skills or saved session.
 Tokens are input, cache writes, cache reads and output, reported per model message, so the token budget acts during a turn.
 It lists its MCP servers when it starts, so every trial is verified.
+Real-model runs on `claude` (for example `claude-haiku-5-5` with `GARDEN_EVAL_JUDGE=claude`) run against Garden through MCP only, without the `SKILL.md` guides, so operation descriptions carry the rules those agents need.
 
 ## The codex harness
 

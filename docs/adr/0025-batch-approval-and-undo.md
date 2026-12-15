@@ -1,6 +1,7 @@
 # 0025. Batch approval and undo
 
 Status: Accepted, 2026-11-04.
+Next steps on batch operations follow [ADR 0033](0033-next-steps-come-from-the-server.md), and erase is marked `confirm=True` under [ADR 0032](0032-agents-can-do-everything-the-screens-do.md) (rule 14).
 
 ## Context
 
