@@ -1,6 +1,6 @@
 # Garden business ownership and reporting-read refactor
 
-Status: Implemented and verified locally on the feature branch; PR review pending.
+Status: Implemented, reviewed and merged.
 Date: 2026-11-06.
 Architecture policy: [ADR 0026](../adr/0026-business-ownership-and-reporting-reads.md).
 
@@ -149,7 +149,6 @@ The dedicated Variance service folder was introduced by the November 5 feature-p
 The Variance method already belonged to the Budget service when the Budget capability first appeared on November 4.
 Therefore the refactor addresses dependency shape and query placement, not a historical Core ownership violation.
 
-Category ownership, application file moves and the reporting query are implemented on the feature branch.
+Category ownership, application file moves and the reporting query are implemented and merged.
 Local verification passed: 184 backend tests, 90 Agent tests, 9 frontend unit tests, 16 browser tests, the existing quick checks and dependency audits.
-PR review remains a separate delivery step.
 The broader lint, checks and test redesign remains deferred.

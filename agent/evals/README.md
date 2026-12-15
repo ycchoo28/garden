@@ -37,7 +37,7 @@ Use `--keep-failed` to retain failed trial databases for inspection.
 The default mode runs real models in an agent harness, named with `--harness`.
 The default harness, `dsh`, calls its models through the Garden gateway.
 Set `GARDEN_EVAL_UPSTREAM_URL` and the comma-separated `GARDEN_EVAL_MODELS`, and set `GARDEN_EVAL_UPSTREAM_KEY` when the upstream requires it.
-Use `--model <id>` to select one configured model, `--repeat <n>` to change the default three trials per task and model, or `--jobs <n>` to change the default concurrency limit of two.
+Use `--model <id>` to select a configured model (repeat it to compare several), `--repeat <n>` to change the default three trials per task and model, or `--jobs <n>` to change the default concurrency limit of two for dsh and one for a native harness.
 
 Every run writes JSON results under `agent/dist/evals/runs/`.
 OpenObserve receives trial records and traces when its local service is available, while JSON output remains available when telemetry export fails.

@@ -14,7 +14,7 @@ Garden keeps these rules in the repository:
 
 - Architecture tests walk every installed route and fail when a route has no permission check and is not listed as public ([ADR 0010](docs/adr/0010-deny-by-default.md)).
 - Every route declares an operation id and a description with `op(...)`, and a test fails on two routes with the same id ([ADR 0011](docs/adr/0011-operation-declarations.md)).
-- Import contracts in `backend/pyproject.toml` stop core modules from importing business modules and enforce the four layers of each module ([ADR 0002](docs/adr/0002-layers-and-dependency-injection.md)).
+- Import contracts in `backend/pyproject.toml` stop core modules from importing business modules, and `scripts/check_backend_architecture.py` enforces the four layers of each module ([ADR 0002](docs/adr/0002-layers-and-dependency-injection.md), [ADR 0027](docs/adr/0027-architecture-enforcement.md)).
 - The API contract carries each route's permission as `x-permission` and its agent metadata as `x-agent`, and the `garden` command and MCP server build their tools from that contract ([ADR 0023](docs/adr/0023-cli-discovery-and-mcp.md)).
 - Every permission states whether an agent may hold it, with no default ([ADR 0022](docs/adr/0022-agent-login-permissions.md)).
 - A critical action taken by an agent waits for the person's approval in the browser, and the approval is bound to that one request ([ADR 0012](docs/adr/0012-confirmation-gate.md)).
@@ -286,7 +286,7 @@ claude mcp add garden -e GARDEN_API_URL=http://127.0.0.1:55000 -- garden mcp
 `garden` must be on the PATH of the process that starts it, which `uv tool install` arranges.
 The `GARDEN_API_URL` variable is required, because the command has no default portal address.
 The tools are named after the operation ids with underscores, such as `claims_claim_create`.
-To install the skill file that tells an agent how to use the command, run `garden skills install`, which copies it to `~/.garden/skills`.
+To install the skill files that tell an agent how to use the command, run `garden skills install`, which copies them to `~/.garden/skills`.
 
 ## Hosted MCP endpoint
 
@@ -322,7 +322,7 @@ Run `just` with no arguments to list them.
 | `just reset` | Drops and recreates the dev database after you type `reset`, then migrates and loads the demo data again. |
 | `just models` | Downloads the pinned bge-m3 model into `var/models` and checks its SHA-256. |
 | `just embedding-up` | Starts the local embedding server in Compose. It is not part of `just up`. |
-| `just quick` | Runs the fast checks: backend format, lint and types, import contracts, the agent package, frontend types, lint, unit tests and colour rules, the API contract, secrets, doc links and the deny-list. |
+| `just quick` | Runs the fast checks: backend format, lint and types, import contracts, the agent package, frontend types, lint, unit tests and colour rules, the static architecture checks, the API contract, secrets, doc links and the deny-list. |
 | `just check` | Runs `just quick`, the backend and agent tests against Postgres, the browser tests, and the dependency audits. |
 | `just test` | Runs the backend and agent tests against a `*_test` database in Postgres. |
 | `just e2e` | Runs the browser tests against a fresh `garden_e2e` database. It needs Chromium and the fake sign-in provider. |
@@ -339,7 +339,7 @@ Run `just` with no arguments to list them.
 | `just eval-ui` | Starts or reuses local OpenObserve and opens its UI. Log in as `root@example.com`; its generated password is kept in the ignored `var/openobserve.env` file. |
 | `just eval-dashboards` | Applies the checked-in OpenObserve dashboards and regression alert. |
 | `just eval-down` | Stops OpenObserve while keeping its named data volume and generated password. |
-| `just secrets-check` | Scans the git history and the working tree with gitleaks. |
+| `just secrets-check` | Scans the committed git history reachable from the checked-out commit with gitleaks. |
 | `just docs-check` | Checks that the relative links in the Markdown files point at real files and headings. |
 | `just deny-check` | Fails when a file names a term on the deny-list. |
 | `just backend-audit`, `just frontend-audit` | Audit the locked dependencies, with accepted advisories from `security/allowlist.txt`. |
@@ -348,23 +348,26 @@ Run `just` with no arguments to list them.
 
 `just agent-eval` runs all registered tasks against the configured models by default.
 Set `GARDEN_EVAL_UPSTREAM_URL` and `GARDEN_EVAL_MODELS` before a model run, and set `GARDEN_EVAL_UPSTREAM_KEY` when the upstream requires authentication.
-`GARDEN_EVAL_MODELS` is a comma-separated allowlist, and `--model` selects one id from it.
+`GARDEN_EVAL_MODELS` is a comma-separated allowlist, and `--model` selects ids from it.
 The available options are:
 
 | Option | Effect |
 | --- | --- |
 | `--reference` | Runs each selected task's `perfect` and `wrong` reference solutions without a model. |
 | `--task <id>` | Selects a task; repeat the option to select several tasks. The default is every registered task. |
-| `--model <id>` | Selects one configured model for a model run. |
+| `--harness <name>` | Selects the agent harness for a model run: `dsh` (the default), `claude`, `codex`, `agy` or `opencode`. |
+| `--model <id>` | Selects a model for a model run; repeat the option to compare several. A harness other than `dsh` needs a full model id. |
+| `--effort <level>` | Sets the reasoning effort, for a harness that takes one. |
+| `--allow-same-family-judge` | Accepts a judge of the same model family as the tested model, and records that. |
 | `--repeat <n>` | Sets trials per task and model. The default is `3`. |
-| `--jobs <n>` | Sets the maximum number of concurrent model trials. The default is `2`. |
+| `--jobs <n>` | Sets the maximum number of concurrent model cells. The default is `2` for `dsh` and `1` for the other harnesses. |
 | `--keep-failed` | Retains failed trial databases for inspection. |
 | `--no-embedding` | Skips selected knowledge tasks that require the embedding service. |
 | `--fake-embedding` | Uses an isolated deterministic embedder for reference runs; it requires `--reference`. |
 | `--junitxml <path>` | Writes a JUnit report for a reference run; it requires `--reference`. |
 
-`--model` cannot be combined with `--reference`.
-Knowledge tasks that use a real LLM judge need `GARDEN_EVAL_JUDGE_URL`, `GARDEN_EVAL_JUDGE_KEY` and `GARDEN_EVAL_JUDGE_MODEL`.
+`--harness`, `--model`, `--effort` and `--allow-same-family-judge` cannot be combined with `--reference`.
+Knowledge tasks that use a real LLM judge need `GARDEN_EVAL_JUDGE_URL`, `GARDEN_EVAL_JUDGE_KEY` and `GARDEN_EVAL_JUDGE_MODEL`, or `GARDEN_EVAL_JUDGE=claude` ([the judge settings](docs/agent-evals.md#the-judge)).
 Read the [eval authoring guide](agent/evals/README.md) to add tasks, graders and reference solutions.
 The [agent eval design](docs/agent-evals.md) shows the runner flow, the OpenObserve grid and a trial trace thread.
 

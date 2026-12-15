@@ -2,7 +2,7 @@
 
 Implementation follows the [guardrails spec](../specs/architecture-guardrails.md) and [ADR 0027](../adr/0027-architecture-enforcement.md).
 No commits, pushes or repository hosting settings are part of this change.
-The spec was moved into `docs/specs/`; that directory remains excluded by the checkout's existing `.git/info/exclude` rule.
+The spec was moved into `docs/specs/`.
 
 ## Repository findings
 
