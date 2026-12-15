@@ -70,10 +70,15 @@ class FileService:
 
     async def upload(self, *, data: bytes, name: str, actor_id: uuid.UUID) -> UploadedFile:
         if len(data) > self._max_bytes:
-            raise PayloadTooLarge(f"Files may be at most {self._max_bytes} bytes.")
+            raise PayloadTooLarge(
+                f"Files may be at most {self._max_bytes} bytes.", code="file_too_large"
+            )
         content_type = sniff_content_type(data)
         if content_type is None:
-            raise Unprocessable("This file type is not allowed. Use PDF, PNG, JPEG or plain text.")
+            raise Unprocessable(
+                "This file type is not allowed. Use PDF, PNG, JPEG or plain text.",
+                code="file_type_not_allowed",
+            )
         sha256 = hashlib.sha256(data).hexdigest()
         if await self._repo.get(sha256) is None:
             self._write_blob(sha256, data)
@@ -126,22 +131,25 @@ class FileService:
 
     async def read(self, sha256: str) -> tuple[StoredFile, bytes]:
         if _SHA256.fullmatch(sha256) is None:
-            raise NotFound("No file has that identifier.")
+            raise NotFound("No file has that identifier.", code="file_not_found")
         stored = await self._repo.get(sha256)
         path = self._path(sha256)
         if stored is None or not path.is_file():
-            raise NotFound("No file has that identifier.")
+            raise NotFound("No file has that identifier.", code="file_not_found")
         return stored, path.read_bytes()
 
     async def delete(self, *, sha256: str, actor_id: uuid.UUID) -> None:
         """Only the first uploader may delete a file. The blob goes once its row is gone."""
         if _SHA256.fullmatch(sha256) is None:
-            raise NotFound("No file has that identifier.")
+            raise NotFound("No file has that identifier.", code="file_not_found")
         stored = await self._repo.get(sha256)
         if stored is None:
-            raise NotFound("No file has that identifier.")
+            raise NotFound("No file has that identifier.", code="file_not_found")
         if stored.first_uploaded_by != actor_id:
-            raise Forbidden("Only the person who first uploaded this file may delete it.")
+            raise Forbidden(
+                "Only the person who first uploaded this file may delete it.",
+                code="file_delete_not_allowed",
+            )
         await self._repo.remove(stored)
         self._audit.record(
             actor_id=actor_id,

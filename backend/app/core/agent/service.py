@@ -61,7 +61,9 @@ def args_digest(*, operation: str, method: str, target: str, body: bytes) -> str
     try:
         parsed: object = json.loads(body) if body else None
     except json.JSONDecodeError as error:
-        raise Unprocessable("The request body must be JSON.") from error
+        raise Unprocessable(
+            "The request body must be JSON.", code="request_body_not_json"
+        ) from error
     canonical = json.dumps(
         [operation, method, target, parsed], sort_keys=True, separators=(",", ":")
     )
@@ -97,6 +99,7 @@ class ConfirmationService:
     def _required(self, row: Confirmation) -> ConfirmationRequired:
         return ConfirmationRequired(
             detail="The person must approve this action in the browser first.",
+            code="confirmation_required",
             extensions={
                 "confirmation_id": str(row.id),
                 "confirmation_url": (
@@ -152,14 +155,19 @@ class ConfirmationService:
             or row.target != target
             or row.args_digest != digest
         ):
-            raise Forbidden("This confirmation was made for a different request.")
+            raise Forbidden(
+                "This confirmation was made for a different request.",
+                code="confirmation_request_mismatch",
+            )
         status = status_of(row, now)
         if status is ConfirmationStatus.PENDING:
             raise self._required(row)
         if status is ConfirmationStatus.USED:
-            raise Conflict("This confirmation was already used.")
+            raise Conflict("This confirmation was already used.", code="confirmation_used")
         if status is not ConfirmationStatus.APPROVED:
-            raise Forbidden(f"This confirmation is {status.value}.")
+            raise Forbidden(
+                f"This confirmation is {status.value}.", code="confirmation_not_approved"
+            )
         row.used_at = now
         await self._repo.commit()
         return row
@@ -169,10 +177,12 @@ class ConfirmationService:
         try:
             parsed = uuid.UUID(confirmation_id)
         except ValueError as error:
-            raise NotFound("No confirmation has that identifier.") from error
+            raise NotFound(
+                "No confirmation has that identifier.", code="confirmation_not_found"
+            ) from error
         row = await self._repo.get_confirmation(parsed)
         if row is None or row.person_id != person_id:
-            raise NotFound("No confirmation has that identifier.")
+            raise NotFound("No confirmation has that identifier.", code="confirmation_not_found")
         return row
 
     async def decide(
@@ -181,7 +191,10 @@ class ConfirmationService:
         row = await self._owned(str(confirmation_id), person_id)
         now = self._clock.now()
         if status_of(row, now) is not ConfirmationStatus.PENDING:
-            raise Conflict("This confirmation is no longer waiting for a decision.")
+            raise Conflict(
+                "This confirmation is no longer waiting for a decision.",
+                code="confirmation_decided",
+            )
         row.decided_at = now
         row.approved = approve
         await self._repo.commit()

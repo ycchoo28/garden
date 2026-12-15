@@ -59,7 +59,7 @@ class CollectionsService:
 
     async def create_collection(self, actor: CurrentPerson, body: CollectionIn) -> CollectionOut:
         if await self._repo.collection_name_taken(body.name):
-            raise Conflict("A collection with this name already exists.")
+            raise Conflict("A collection with this name already exists.", code="collection_exists")
         rules = [CollectionRule(**spec) for spec in rule_specs(body.rules)]
         collection = Collection(
             id=new_id(),
@@ -82,7 +82,7 @@ class CollectionsService:
         """The collection with its rules. Other features call this before they change one."""
         collection = await self._repo.get_collection(collection_id)
         if collection is None:
-            raise NotFound("The collection does not exist.")
+            raise NotFound("The collection does not exist.", code="collection_not_found")
         return _view_of(collection)
 
     async def replace_rules(
@@ -90,7 +90,7 @@ class CollectionsService:
     ) -> None:
         """Set a collection's access rules. The calling request's transaction commits."""
         if not await self._repo.replace_rules(collection_id, specs):
-            raise NotFound("The collection does not exist.")
+            raise NotFound("The collection does not exist.", code="collection_not_found")
 
     async def names(self, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, str]:
         return await self._repo.collection_names(ids)

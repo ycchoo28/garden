@@ -101,7 +101,11 @@ def test_tools_call_returns_structured_results_and_structured_errors(
         }
     }
     portal.extra_statuses["/api/notes"] = 422
-    portal.extra_replies["/api/notes"] = {"title": "Validation failed", "errors": [refused]}
+    portal.extra_replies["/api/notes"] = {
+        "title": "Validation failed",
+        "code": "note_invalid",
+        "errors": [refused],
+    }
     replies = _serve(
         env,
         [
@@ -161,6 +165,7 @@ def test_tools_call_returns_structured_results_and_structured_errors(
 
     from_portal = json.loads(_by_id(replies, 5)["result"]["content"][0]["text"])["error"]
     assert from_portal["status"] == 422
+    assert from_portal["code"] == "note_invalid"
     assert from_portal["errors"] == [refused]
 
     unknown = _by_id(replies, 4)["result"]

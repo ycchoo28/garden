@@ -1909,6 +1909,10 @@
       "Problem": {
         "description": "The body of every error response. It matches what `_problem` emits.",
         "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
           "detail": {
             "anyOf": [
               {
@@ -1955,7 +1959,8 @@
           "type",
           "title",
           "status",
-          "instance"
+          "instance",
+          "code"
         ],
         "title": "Problem",
         "type": "object"

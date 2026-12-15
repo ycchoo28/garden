@@ -17,7 +17,7 @@ from app.shared.errors import Unprocessable
 def rule_specs(rules: Sequence[CollectionRuleIn]) -> list[dict[str, Any]]:
     unknown = sorted({rule.role for rule in rules} - ASSIGNABLE_ROLES)
     if unknown:
-        raise Unprocessable(f"Unknown role(s): {', '.join(unknown)}.")
+        raise Unprocessable(f"Unknown role(s): {', '.join(unknown)}.", code="role_unknown")
     return [
         {
             "role": rule.role,

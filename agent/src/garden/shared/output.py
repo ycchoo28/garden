@@ -49,6 +49,8 @@ def render_error(
         out.write(json.dumps(error.to_dict(), indent=2, ensure_ascii=False) + "\n")
         return
     line = f"error: {error.title}"
+    if error.code:
+        line += f" [{error.code}]"
     if error.detail:
         line += f": {error.detail}"
     err.write(line + "\n")

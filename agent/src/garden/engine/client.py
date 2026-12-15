@@ -283,6 +283,7 @@ def _problem_error(status: int, problem: Any) -> GardenError:
             detail=as_text(body.get("detail")) or None,
             status=status,
             fix=_FIXES[428],
+            code=as_text(body.get("code")) or None,
             confirmation_id=as_text(body.get("confirmation_id")),
             approve_url=as_text(body.get("confirmation_url")),
             expires_at=as_text(body.get("expires_at")),
@@ -302,4 +303,5 @@ def _problem_error(status: int, problem: Any) -> GardenError:
         status=status,
         fix=fix,
         errors=errors,
+        code=as_text(body.get("code")) or None,
     )

@@ -125,17 +125,21 @@ class UserService:
         # The attempt is spent even when the rest fails, so a state value works once.
         await self._repo.commit()
         if attempt is None or now - attempt.created_at > SIGN_IN_TIMEOUT:
-            raise Unauthorized("This sign-in link has expired. Start again.")
+            raise Unauthorized(
+                "This sign-in link has expired. Start again.", code="sign_in_expired"
+            )
         try:
             tokens = await self._identity.exchange_code(
                 code=code, code_verifier=attempt.code_verifier, redirect_uri=self._redirect_uri()
             )
             claims = await self._identity.verify_id_token(tokens.id_token, nonce=attempt.nonce)
         except IdentityRejected as error:
-            raise Unauthorized("The identity provider did not confirm this sign-in.") from error
+            raise Unauthorized(
+                "The identity provider did not confirm this sign-in.", code="sign_in_not_confirmed"
+            ) from error
         person = await self._repo.person_by_subject(claims.subject)
         if person is None or not person.is_active:
-            raise Forbidden("This account is not set up for Garden.")
+            raise Forbidden("This account is not set up for Garden.", code="account_not_set_up")
         raw_token = secrets.token_urlsafe(32)
         self._repo.add_web_session(
             WebSession(
@@ -150,19 +154,21 @@ class UserService:
 
     async def current_person(self, raw_token: str | None, roles: tuple[Role, ...]) -> CurrentPerson:
         if not raw_token:
-            raise Unauthorized("Sign in to continue.")
+            raise Unauthorized("Sign in to continue.", code="sign_in_required")
         now = self._clock.now()
         hashed = token_hash(raw_token)
         found = await self._repo.web_session_with_person(hashed)
         if found is None:
-            raise Unauthorized("Sign in to continue.")
+            raise Unauthorized("Sign in to continue.", code="sign_in_required")
         session, person = found
         if now - session.last_seen_at > timedelta(minutes=self._settings.session_idle_minutes):
             await self._repo.delete_web_session(hashed)
             await self._repo.commit()
-            raise Unauthorized("Your session ended after inactivity. Sign in again.")
+            raise Unauthorized(
+                "Your session ended after inactivity. Sign in again.", code="session_expired"
+            )
         if not person.is_active:
-            raise Forbidden("This account is not set up for Garden.")
+            raise Forbidden("This account is not set up for Garden.", code="account_not_set_up")
         await self._repo.touch_web_session(hashed, now)
         await self._repo.commit()
         return await self._assemble(person, roles)
@@ -175,7 +181,7 @@ class UserService:
     async def _assemble(self, person: Person, roles: tuple[Role, ...]) -> CurrentPerson:
         department = await self._repo.department_by_id(person.department_id)
         if department is None:
-            raise Forbidden("This account has no department.")
+            raise Forbidden("This account has no department.", code="account_without_department")
         held = frozenset({EMPLOYEE}) | await self._repo.role_names(person.id)
         grants: dict[str, frozenset[str]] = {role.name: role.permissions for role in roles}
         permissions: set[str] = set()
@@ -203,7 +209,10 @@ class UserService:
     ) -> str:
         """Where the CLI's browser goes to approve its login. The CLI keeps the verifier itself."""
         if _LOOPBACK_CALLBACK.fullmatch(redirect_uri) is None:
-            raise Forbidden("An Agent login returns only to a listener on this machine.")
+            raise Forbidden(
+                "An Agent login returns only to a listener on this machine.",
+                code="agent_login_redirect_not_local",
+            )
         return await self._identity.authorization_url(
             redirect_uri=redirect_uri,
             state=state,
@@ -216,7 +225,10 @@ class UserService:
     ) -> tuple[str, CliLogin]:
         """Trade the approved code for a CLI login. The raw token is returned once."""
         if _LOOPBACK_CALLBACK.fullmatch(redirect_uri) is None:
-            raise Forbidden("An Agent login returns only to a listener on this machine.")
+            raise Forbidden(
+                "An Agent login returns only to a listener on this machine.",
+                code="agent_login_redirect_not_local",
+            )
         now = self._clock.now()
         try:
             tokens = await self._identity.exchange_code(
@@ -224,10 +236,12 @@ class UserService:
             )
             claims = await self._identity.verify_id_token(tokens.id_token, nonce=nonce)
         except IdentityRejected as error:
-            raise Unauthorized("The identity provider did not confirm this sign-in.") from error
+            raise Unauthorized(
+                "The identity provider did not confirm this sign-in.", code="sign_in_not_confirmed"
+            ) from error
         person = await self._repo.person_by_subject(claims.subject)
         if person is None or not person.is_active:
-            raise Forbidden("This account is not set up for Garden.")
+            raise Forbidden("This account is not set up for Garden.", code="account_not_set_up")
         raw_token = _new_cli_token()
         row = CliLogin(
             id=new_id(),
@@ -282,14 +296,22 @@ class UserService:
         now = self._clock.now()
         found = await self._repo.cli_login_with_person(token_hash(raw_token))
         if found is None:
-            raise Unauthorized("Run garden login again. This Agent login is not recognised.")
+            raise Unauthorized(
+                "Run garden login again. This Agent login is not recognised.",
+                code="agent_login_not_recognised",
+            )
         login, person = found
         if login.revoked_at is not None:
-            raise Unauthorized("This Agent login was revoked. Run garden login again.")
+            raise Unauthorized(
+                "This Agent login was revoked. Run garden login again.", code="agent_login_revoked"
+            )
         if login.expires_at is not None and login.expires_at <= now:
-            raise Unauthorized("This Agent login expired. Create a new Agent login to continue.")
+            raise Unauthorized(
+                "This Agent login expired. Create a new Agent login to continue.",
+                code="agent_login_expired",
+            )
         if not person.is_active:
-            raise Forbidden("This account is not set up for Garden.")
+            raise Forbidden("This account is not set up for Garden.", code="account_not_set_up")
         await self._repo.touch_cli_login(token_hash(raw_token), now)
         await self._repo.commit()
         assembled = await self._assemble(person, roles)
@@ -303,7 +325,7 @@ class UserService:
         """Only the person may revoke. A login that is already revoked stays revoked."""
         login = await self._repo.cli_login_of(person_id, login_id)
         if login is None:
-            raise NotFound("No Agent login has that identifier.")
+            raise NotFound("No Agent login has that identifier.", code="agent_login_not_found")
         if login.revoked_at is None:
             login.revoked_at = self._clock.now()
             await self._repo.commit()

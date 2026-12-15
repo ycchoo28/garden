@@ -122,7 +122,7 @@ class ClaimsService:
     async def create(self, caller: CurrentPerson, title: str) -> ClaimDetail:
         clean = title.strip()
         if not clean:
-            raise Unprocessable("Give the claim a title.")
+            raise Unprocessable("Give the claim a title.", code="claim_title_required")
         claim = Claim(
             id=new_id(),
             claimant_id=caller.id,
@@ -156,15 +156,19 @@ class ClaimsService:
         receipt_sha256: str,
     ) -> ClaimDetail:
         if category not in CATEGORIES:
-            raise Unprocessable("Choose a category from the list.")
+            raise Unprocessable("Choose a category from the list.", code="claim_category_unknown")
         claim = await self._changeable(caller, claim_id, expected_version)
         await self._require_status(claim, EDITABLE, "This claim can no longer change.")
         await self._require_open_months({month_of(spent_on)})
         if not await self._files.exists(receipt_sha256):
-            raise Unprocessable("Upload the receipt first, then add the line.")
+            raise Unprocessable(
+                "Upload the receipt first, then add the line.", code="claim_receipt_required"
+            )
         description_clean = description.strip()
         if not description_clean:
-            raise Unprocessable("Describe what the expense was for.")
+            raise Unprocessable(
+                "Describe what the expense was for.", code="claim_description_required"
+            )
         line = Line(
             id=new_id(),
             claim_id=claim.id,
@@ -202,7 +206,9 @@ class ClaimsService:
         await self._require_status(claim, EDITABLE, "This claim can no longer change.")
         line = await self._repo.line(line_id)
         if line is None or line.claim_id != claim.id or line.voided_at is not None:
-            raise NotFound("No line on this claim has that identifier.")
+            raise NotFound(
+                "No line on this claim has that identifier.", code="claim_line_not_found"
+            )
         await self._require_open_months({month_of(line.spent_on)})
         line.voided_at = self._clock.now()
         line.voided_by = caller.id
@@ -223,7 +229,9 @@ class ClaimsService:
         await self._require_status(claim, SUBMITTABLE, "This claim is already submitted.")
         lines = await self._active_lines(claim.id)
         if not lines:
-            raise Unprocessable("Add at least one line before you submit.")
+            raise Unprocessable(
+                "Add at least one line before you submit.", code="claim_lines_required"
+            )
         await self._require_open_months({month_of(line.spent_on) for line in lines})
         total = sum((line.amount for line in lines), Decimal("0.00"))
         _ = await self._approvals.start(
@@ -250,7 +258,10 @@ class ClaimsService:
         claim = await self._changeable(caller, claim_id, expected_version)
         latest = (await self._approvals.latest(SUBJECT_TYPE, [claim.id])).get(claim.id)
         if latest is None or latest.state is not RunState.PENDING:
-            raise Conflict("Only a submitted claim that nobody has decided can be withdrawn.")
+            raise Conflict(
+                "Only a submitted claim that nobody has decided can be withdrawn.",
+                code="claim_withdraw_not_allowed",
+            )
         _ = await self._approvals.cancel(run_id=latest.id, actor_id=caller.id, reason=None)
         self._audit.record(
             actor_id=caller.id,
@@ -279,20 +290,23 @@ class ClaimsService:
     async def _visible(self, caller: CurrentPerson, claim_id: uuid.UUID) -> Claim:
         claim = await self._repo.claim(claim_id)
         if claim is None:
-            raise NotFound("No claim has that identifier.")
+            raise NotFound("No claim has that identifier.", code="claim_not_found")
         if claim.claimant_id != caller.id and not caller.scope.covers(claim.department_id):
-            raise NotFound("No claim has that identifier.")
+            raise NotFound("No claim has that identifier.", code="claim_not_found")
         return claim
 
     async def _bump(self, claim_id: uuid.UUID, expected_version: int) -> Claim:
         if not await self._repo.bump(claim_id, expected_version):
-            raise Conflict("This claim changed since you loaded it. Reload it and try again.")
+            raise Conflict(
+                "This claim changed since you loaded it. Reload it and try again.",
+                code="claim_version_changed",
+            )
         return await self._reload(claim_id)
 
     async def _reload(self, claim_id: uuid.UUID) -> Claim:
         claim = await self._repo.claim(claim_id)
         if claim is None:
-            raise NotFound("No claim has that identifier.")
+            raise NotFound("No claim has that identifier.", code="claim_not_found")
         return claim
 
     async def _changeable(
@@ -301,7 +315,7 @@ class ClaimsService:
         """Only the claimant changes a claim. The version check takes the row lock, then reloads."""
         claim = await self._visible(caller, claim_id)
         if claim.claimant_id != caller.id:
-            raise Forbidden("Only the claimant can change this claim.")
+            raise Forbidden("Only the claimant can change this claim.", code="claim_claimant_only")
         return await self._bump(claim.id, expected_version)
 
     async def _status(self, claim: Claim) -> ClaimStatus:
@@ -312,13 +326,15 @@ class ClaimsService:
         self, claim: Claim, allowed: frozenset[ClaimStatus], message: str
     ) -> None:
         if await self._status(claim) not in allowed:
-            raise Conflict(message)
+            raise Conflict(message, code="claim_status_conflict")
 
     async def _require_open_months(self, months: set[str]) -> None:
         closed = await self._closed.closed_among(frozenset(months))
         if closed:
             names = ", ".join(sorted(closed))
-            raise Unprocessable(f"{names} is closed, so this claim cannot change it.")
+            raise Unprocessable(
+                f"{names} is closed, so this claim cannot change it.", code="claim_month_closed"
+            )
 
     async def _active_lines(self, claim_id: uuid.UUID) -> list[Line]:
         rows = await self._repo.lines_for([claim_id])

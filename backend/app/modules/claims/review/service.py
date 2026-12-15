@@ -45,11 +45,13 @@ class ReviewService:
     ) -> ClaimDetail:
         claim = await self._claims.visible_claim(caller, claim_id)
         if claim.claimant_id == caller.id:
-            raise Forbidden("Nobody can approve or reject their own claim.")
+            raise Forbidden(
+                "Nobody can approve or reject their own claim.", code="claim_own_decision"
+            )
         claim = await self._claims.bump(claim.id, expected_version)
         latest = (await self._approvals.latest(SUBJECT_TYPE, [claim.id])).get(claim.id)
         if latest is None or latest.current is None or latest.state is not RunState.PENDING:
-            raise Conflict("This claim is not waiting for a decision.")
+            raise Conflict("This claim is not waiting for a decision.", code="claim_not_pending")
         step_role = latest.current.role
         _ = await self._approvals.decide(
             run_id=latest.id,

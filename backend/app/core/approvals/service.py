@@ -89,14 +89,18 @@ class ApprovalService:
     ) -> uuid.UUID:
         """Start a run for the subject. Its steps are copied from the flow for this amount."""
         if await self._repo.flow(flow_code) is None:
-            raise NotFound(f"No approval flow named {flow_code} is set up.")
+            raise NotFound(
+                f"No approval flow named {flow_code} is set up.", code="approval_flow_not_found"
+            )
         rows = await self._repo.flow_steps(flow_code)
         steps = steps_for(
             (Step(row.position, row.role, row.department_scoped, row.above) for row in rows),
             amount,
         )
         if not steps:
-            raise Unprocessable("No approval step applies to this amount.")
+            raise Unprocessable(
+                "No approval step applies to this amount.", code="approval_step_missing"
+            )
         run = Run(
             id=new_id(),
             flow_code=flow_code,
@@ -138,7 +142,9 @@ class ApprovalService:
         """Record the decision on the run's current step, after the separation rules pass."""
         view = await self._view_of_id(run_id)
         if view.state is not RunState.PENDING or view.current is None:
-            raise Conflict("This request is no longer waiting for a decision.")
+            raise Conflict(
+                "This request is no longer waiting for a decision.", code="approval_decided"
+            )
         step = view.current
         refusal = refusal_for(
             step,
@@ -148,9 +154,9 @@ class ApprovalService:
             earlier_deciders=view.deciders,
         )
         if refusal is not None:
-            raise Forbidden(refusal)
+            raise Forbidden(refusal, code="approval_not_allowed")
         if outcome is Outcome.REJECTED and not (reason and reason.strip()):
-            raise Unprocessable("A rejection needs a reason.")
+            raise Unprocessable("A rejection needs a reason.", code="approval_reason_required")
         self._repo.add(
             Decision(
                 id=new_id(),
@@ -172,12 +178,17 @@ class ApprovalService:
         """Withdraw a run that is still waiting. Only the person who started it may withdraw it."""
         view = await self._view_of_id(run_id)
         if view.started_by != actor_id:
-            raise Forbidden("Only the person who started this request can withdraw it.")
+            raise Forbidden(
+                "Only the person who started this request can withdraw it.",
+                code="approval_withdraw_not_allowed",
+            )
         if view.state is not RunState.PENDING:
-            raise Conflict("This request has already been decided or withdrawn.")
+            raise Conflict(
+                "This request has already been decided or withdrawn.", code="approval_decided"
+            )
         run = await self._repo.run(run_id)
         if run is None:
-            raise NotFound("No request has that identifier.")
+            raise NotFound("No request has that identifier.", code="approval_request_not_found")
         run.cancelled_at = self._clock.now()
         run.cancelled_by = actor_id
         run.cancel_reason = reason
@@ -218,7 +229,7 @@ class ApprovalService:
     async def _view_of_id(self, run_id: uuid.UUID) -> RunView:
         run = await self._repo.run(run_id)
         if run is None:
-            raise NotFound("No request has that identifier.")
+            raise NotFound("No request has that identifier.", code="approval_request_not_found")
         return (await self._views([run]))[0]
 
     async def _views(self, rows: Sequence[Run]) -> list[RunView]:

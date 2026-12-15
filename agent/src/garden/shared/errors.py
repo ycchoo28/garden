@@ -15,6 +15,8 @@ class GardenError(Exception):
     status: int | None = None
     fix: str | None = None
     errors: list[dict[str, str]] = field(default_factory=lambda: list[dict[str, str]]())
+    # The portal problem's stable code, such as `claim_not_found` (ADR 0032 rule 13).
+    code: str | None = None
     # The headers of the portal's reply, when the failure is one. Not part of the error's shape.
     response_headers: dict[str, str] = field(
         default_factory=lambda: dict[str, str](), init=False, repr=False
@@ -27,6 +29,8 @@ class GardenError(Exception):
         body: dict[str, Any] = {"title": self.title}
         if self.status is not None:
             body["status"] = self.status
+        if self.code is not None:
+            body["code"] = self.code
         if self.detail is not None:
             body["detail"] = self.detail
         if self.errors:

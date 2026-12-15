@@ -592,7 +592,9 @@ class ModelService:
         model_side_call_type: str | None = None,
     ) -> dict[str, Any]:
         if not self._settings.agent_model_upstream_url:
-            raise ModelUnavailable("The model gateway has no upstream model configured.")
+            raise ModelUnavailable(
+                "The model gateway has no upstream model configured.", code="model_not_configured"
+            )
         model, now = await self._admit(person_id=person_id, cli_login_id=cli_login_id, body=body)
         span, capture_content, input_messages, trace_attributes = self._start_chat_span(
             person_id,
@@ -701,7 +703,9 @@ class ModelService:
                 )
             finally:
                 await self._settle(person_id, cli_login_id, model, now, "upstream_error", usage)
-            raise UpstreamFailed("The upstream model could not answer.") from error
+            raise UpstreamFailed(
+                "The upstream model could not answer.", code="upstream_model_failed"
+            ) from error
         except BaseException:
             usage = {}
             with anyio.CancelScope(shield=True):
@@ -733,7 +737,9 @@ class ModelService:
                 )
             finally:
                 await self._settle(person_id, cli_login_id, model, now, "upstream_error", usage)
-            raise UpstreamFailed("The upstream model could not answer.")
+            raise UpstreamFailed(
+                "The upstream model could not answer.", code="upstream_model_failed"
+            )
         return self._relay(
             client,
             upstream,
@@ -821,10 +827,12 @@ class ModelService:
     ) -> tuple[str, datetime]:
         """Check the upstream, the allowlist and the limits. Returns the model and the moment."""
         if not self._settings.agent_model_upstream_url:
-            raise ModelUnavailable("The model gateway has no upstream model configured.")
+            raise ModelUnavailable(
+                "The model gateway has no upstream model configured.", code="model_not_configured"
+            )
         model = body.get("model")
         if not isinstance(model, str) or model not in self._settings.allowed_models:
-            raise Forbidden("This model is not on the gateway allowlist.")
+            raise Forbidden("This model is not on the gateway allowlist.", code="model_not_allowed")
         now = self._clock.now()
         await self._check_limits(person_id=person_id, cli_login_id=cli_login_id, now=now)
         return model, now
@@ -857,11 +865,13 @@ class ModelService:
             raise TooManyRequests(
                 "Too many requests in the last minute. Wait a minute and try again.",
                 headers={"Retry-After": "60"},
+                code="model_rate_limited",
             )
         _, _, _, used = await self._repo.totals_since(person_id=person_id, since=_start_of_day(now))
         if used >= self._settings.agent_model_tokens_per_day:
             raise TooManyRequests(
                 "The daily token allowance is used up. It resets at midnight UTC.",
+                code="model_token_allowance_used",
             )
 
     async def _forward(self, body: dict[str, Any]) -> dict[str, Any]:
@@ -873,9 +883,13 @@ class ModelService:
                 reply = await client.post(url, json=body, headers=self._headers())
             parsed: object = reply.json()
         except (httpx.HTTPError, ValueError) as error:
-            raise UpstreamFailed("The upstream model could not answer.") from error
+            raise UpstreamFailed(
+                "The upstream model could not answer.", code="upstream_model_failed"
+            ) from error
         if reply.status_code >= 400 or not isinstance(parsed, dict):
-            raise UpstreamFailed("The upstream model could not answer.")
+            raise UpstreamFailed(
+                "The upstream model could not answer.", code="upstream_model_failed"
+            )
         return cast("dict[str, Any]", parsed)
 
     def _record(

@@ -81,7 +81,7 @@ class BatchesService:
         if await self._repository.open_batch_exists(collection.id):
             raise Conflict(
                 "This collection already has an open batch. Finish or cancel it first.",
-                extensions={"code": "batch_in_progress"},
+                code="batch_in_progress",
             )
         access_rules = None if body.access_rules is None else rule_specs(body.access_rules)
         batch = ImportBatch(
@@ -177,7 +177,9 @@ class BatchesService:
     async def prepare_batch(self, actor: CurrentPerson, batch_id: uuid.UUID) -> BatchOut:
         batch = await self._batch(batch_id)
         if not await self._batch_has_files(batch.id):
-            raise Unprocessable("Add at least one file before preparing the batch.")
+            raise Unprocessable(
+                "Add at least one file before preparing the batch.", code="batch_files_required"
+            )
         batch.state = _next(batch, BatchEvent.PREPARE).value
         self._audit.record(
             actor_id=actor.id,
@@ -254,7 +256,7 @@ class BatchesService:
             raise Conflict(
                 "The staged result changed after approval was asked for. "
                 "Cancel the request and ask again.",
-                extensions={"code": "staged_result_changed"},
+                code="staged_result_changed",
             )
         await self._decide(batch, actor, Outcome.APPROVED, reason)
         await self._publish(batch, collection, files, chunks, actor)
@@ -284,11 +286,13 @@ class BatchesService:
     ) -> BatchOut:
         batch = await self._batch(batch_id)
         if batch.state not in {state.value for state in OPEN_STATES}:
-            raise Conflict(f"A batch that is {batch.state} cannot be cancelled.")
+            raise Conflict(
+                f"A batch that is {batch.state} cannot be cancelled.", code="batch_state_conflict"
+            )
         new_state = _next(batch, BatchEvent.CANCEL)
         if batch.state == BatchState.AWAITING_APPROVAL.value:
             if batch.approval_run_id is None:
-                raise Conflict("This batch has no approval request.")
+                raise Conflict("This batch has no approval request.", code="batch_approval_missing")
             # Only the person who asked for approval may withdraw that request.
             _ = await self._approvals.cancel(
                 run_id=batch.approval_run_id, actor_id=actor.id, reason=reason
@@ -316,7 +320,10 @@ class BatchesService:
             and other.applied_at > batch.applied_at
         ]
         if later:
-            raise Conflict("A later batch was applied to this collection. Undo that batch first.")
+            raise Conflict(
+                "A later batch was applied to this collection. Undo that batch first.",
+                code="batch_later_applied",
+            )
         collection = await self._collections.collection(batch.collection_id)
         now = self._clock.now()
         for span in await self._repository.open_spans_of(batch.id):
@@ -353,7 +360,9 @@ class BatchesService:
         collection = await self._collections.collection(collection_id)
         rows = await self._repository.batch_files_named(collection.id, body.name)
         if not rows:
-            raise NotFound("No document has that name in this collection.")
+            raise NotFound(
+                "No document has that name in this collection.", code="document_not_found"
+            )
         hashes = {row.sha256 for row in rows}
         await self._repository.delete_batch_files([row.id for row in rows])
         await self._repository.flush()
@@ -429,7 +438,7 @@ class BatchesService:
         reason: str | None,
     ) -> None:
         if batch.approval_run_id is None:
-            raise Conflict("This batch has no approval request.")
+            raise Conflict("This batch has no approval request.", code="batch_approval_missing")
         _ = await self._approvals.decide(
             run_id=batch.approval_run_id,
             approver=Approver(id=actor.id, roles=actor.roles, department_id=actor.department_id),
@@ -441,7 +450,7 @@ class BatchesService:
     async def _batch(self, batch_id: uuid.UUID) -> ImportBatch:
         batch = await self._repository.get_batch(batch_id)
         if batch is None:
-            raise NotFound("The batch does not exist.")
+            raise NotFound("The batch does not exist.", code="batch_not_found")
         return batch
 
     async def _batch_has_files(self, batch_id: uuid.UUID) -> bool:
@@ -510,12 +519,12 @@ def _next(batch: ImportBatch, event: BatchEvent) -> BatchState:
     try:
         return transition(BatchState(batch.state), event)
     except InvalidTransition as error:
-        raise Conflict(str(error)) from error
+        raise Conflict(str(error), code="batch_state_conflict") from error
 
 
 def _require_state(batch: ImportBatch, state: BatchState, message: str) -> None:
     if batch.state != state:
-        raise Conflict(message)
+        raise Conflict(message, code="batch_state_conflict")
 
 
 def _file_out(row: BatchFile) -> BatchFileOut:

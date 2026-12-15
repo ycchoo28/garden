@@ -55,10 +55,10 @@ def offered_files(root: Path) -> list[DownloadFile]:
 def download_path(root: Path, name: str) -> Path:
     """The file to send for a name, or NotFound when the portal does not offer that file."""
     if name not in PUBLIC_DOWNLOADS or not FILE_NAME.match(name):
-        raise NotFound("There is no such download.")
+        raise NotFound("There is no such download.", code="download_not_found")
     path = root / name
     if not path.is_file() or path.resolve().parent != root.resolve():
-        raise NotFound("There is no such download.")
+        raise NotFound("There is no such download.", code="download_not_found")
     return path
 
 

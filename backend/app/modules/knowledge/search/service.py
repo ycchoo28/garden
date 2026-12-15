@@ -62,7 +62,9 @@ class SearchService:
         now = self._clock.now()
         as_of = None if body.as_of is None else _as_utc(body.as_of)
         if as_of is not None and as_of > now:
-            raise Unprocessable("A search can look back in time, not forward.")
+            raise Unprocessable(
+                "A search can look back in time, not forward.", code="search_time_in_future"
+            )
         at = as_of or now
         vector = (await self._embedder.embed([body.query]))[0]
         roles = sorted(actor.roles)
