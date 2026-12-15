@@ -39,7 +39,7 @@ async def test_an_invalid_request_answers_422_and_asks_for_no_approval(
 ) -> None:
     agent = await _agent(app, client, identity)
     before = await _counts()
-    for operation, (_, bad) in critical_calls(app).items():
+    for operation, (_, bad) in critical_calls(app, by_agent=True).items():
         for call in bad:
             response = await call.send(client, agent)
             assert response.status_code == 422, f"{operation}, {call.label}: {response.text}"
@@ -51,7 +51,7 @@ async def test_a_valid_request_waits_for_approval_and_then_runs_once(
     app: FastAPI, client: AsyncClient, identity: FakeIdentity
 ) -> None:
     agent = await _agent(app, client, identity)
-    for operation, (good, _) in critical_calls(app).items():
+    for operation, (good, _) in critical_calls(app, by_agent=True).items():
         asked = await good.send(client, agent)
         assert asked.status_code == 428, f"{operation}: {asked.text}"
         confirmation_id = asked.json()["confirmation_id"]

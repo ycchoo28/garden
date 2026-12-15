@@ -664,7 +664,7 @@ async def test_invalid_critical_calls_fail_at_once_and_ask_for_no_approval(
         timeout=30,
         headers={"Accept": "application/json, text/event-stream"},
     ) as mcp:
-        for operation, (_, bad) in critical_calls(app).items():
+        for operation, (_, bad) in critical_calls(app, by_agent=True).items():
             for call in bad:
                 if call.arguments is None:
                     continue

@@ -58,10 +58,9 @@ LEGACY_CONFIRM: frozenset[str] = frozenset(
         "knowledge.batch.cancel",
         "knowledge.batch.reject",
         "knowledge.batch.submit",
-        "knowledge.document.erase",
     }
 )
-LEGACY_CONFIRM_COUNT = 7
+LEGACY_CONFIRM_COUNT = 6
 
 # Rule 13: problems raised without a literal code. None today.
 LEGACY_PROBLEM_SCHEMA_WITHOUT_CODE = False

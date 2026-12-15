@@ -44,6 +44,7 @@ CRITICAL_ROUTES: frozenset[str] = frozenset(
         "/api/budgets/months/{year_month}/close",
         "/api/files/{sha256}",
         "/api/knowledge/batches/{batch_id}/undo",
+        "/api/knowledge/collections/{collection_id}/documents/erase",
     }
 )
 

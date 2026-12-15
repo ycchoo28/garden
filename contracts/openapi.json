@@ -5544,7 +5544,7 @@
           "knowledge"
         ],
         "x-agent": {
-          "confirm": false,
+          "confirm": true,
           "save": true,
           "tool": false
         },
