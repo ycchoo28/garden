@@ -105,11 +105,14 @@ def _count(value: object) -> int:
     return int(value) if isinstance(value, int | float) and value > 0 else 0
 
 
-def _tokens(value: object) -> int:
+def _tokens(value: object) -> TokenUsage:
     tokens = _object(value)
     cache = _object(tokens.get("cache"))
-    return sum(map(_count, (tokens.get(key) for key in ("input", "output", "reasoning")))) + sum(
-        map(_count, (cache.get("read"), cache.get("write")))
+    return TokenUsage(
+        input=_count(tokens.get("input")) + _count(cache.get("write")),
+        cached=_count(cache.get("read")),
+        output=_count(tokens.get("output")),
+        reasoning=_count(tokens.get("reasoning")),
     )
 
 
@@ -138,7 +141,7 @@ class OpenCodeEvents:
     """Read `opencode run --format=json` and the lines `opencode_turn.py` adds."""
 
     def __init__(self) -> None:
-        self._counted = 0
+        self._counted = TokenUsage()
         self._answer_message: object = None
         self._answer = ""
 
@@ -161,9 +164,9 @@ class OpenCodeEvents:
                 return [self._tool_call(part)]
             case "step_finish":
                 used = _tokens(part.get("tokens"))
-                if used:
-                    self._counted += used
-                    return [TokenUsage(used)]
+                if used.total:
+                    self._counted = self._counted + used
+                    return [used]
             case "error":
                 return [_error(_object(event.get("error")))]
             case "eval.sessions":
@@ -187,9 +190,9 @@ class OpenCodeEvents:
 
     def _end(self, sessions: list[dict[str, object]]) -> list[HarnessEvent]:
         events: list[HarnessEvent] = []
-        total = sum(_tokens(session.get("tokens")) for session in sessions)
-        if total > self._counted:
-            events.append(TokenUsage(total - self._counted))
+        total = sum((_tokens(session.get("tokens")) for session in sessions), TokenUsage())
+        if total.total and total != self._counted:
+            events.append(total - self._counted)
             self._counted = total
         # A subscription has no prices, and then the cost is zero: it is unknown, not free.
         costs = [session.get("cost") for session in sessions]

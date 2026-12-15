@@ -98,6 +98,7 @@ def _aborted_trial(
         "findings": [],
         "tool_calls": 0,
         "tokens": None,
+        "token_usage": None,
         "gateway_tokens": None,
         "duration_seconds": 0,
         "harness_exit_code": None,
@@ -137,6 +138,24 @@ def _cell_summary(
         name: round(statistics.median(values), 3) if values else None
         for name, values in metrics.items()
     }
+    usage_records = [
+        usage for record in completed if (usage := _object(record.get("token_usage"))) is not None
+    ]
+    median_token_usage = (
+        {
+            key: round(statistics.median(values), 3)
+            for key in ("input", "cached", "output", "reasoning")
+            if (
+                values := [
+                    number
+                    for usage in usage_records
+                    if (number := _number(usage.get(key))) is not None
+                ]
+            )
+        }
+        if usage_records
+        else None
+    )
     return {
         "task_id": task_id,
         "harness": harness,
@@ -158,6 +177,7 @@ def _cell_summary(
         "pass_k": len(graded) == repeat and passed == repeat,
         "median_tool_calls": medians["tool_calls"],
         "median_tokens": medians["tokens"],
+        "median_token_usage": median_token_usage,
         "median_duration_seconds": medians["duration_seconds"],
     }
 
@@ -266,6 +286,7 @@ def run_model_trials(
                     "budget_exceeded": None,
                     "tool_calls": 0,
                     "tokens": None,
+                    "token_usage": None,
                     "duration_seconds": 0,
                     "findings": [],
                     "graders": [],
@@ -292,6 +313,7 @@ def run_model_trials(
                 "findings": [],
                 "tool_calls": 0,
                 "tokens": None,
+                "token_usage": None,
                 "gateway_tokens": None,
                 "duration_seconds": 0,
                 "harness_exit_code": None,
@@ -737,6 +759,9 @@ def run_model_trial(
         "findings": [] if result is None else result.findings,
         "tool_calls": 0 if result is None else result.tool_calls,
         "tokens": None if result is None else result.tokens,
+        "token_usage": (
+            None if result is None or result.token_usage is None else result.token_usage.to_dict()
+        ),
         "gateway_tokens": gateway_tokens,
         "gateway_usage_error": gateway_usage_error,
         "duration_seconds": round(time.monotonic() - started, 3),

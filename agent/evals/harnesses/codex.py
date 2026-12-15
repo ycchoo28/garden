@@ -71,6 +71,10 @@ def _object(value: object) -> dict[str, object]:
     return cast(dict[str, object], value) if isinstance(value, dict) else {}
 
 
+def _int(value: object) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+
+
 def _toml(value: object) -> str:
     """One TOML value. A JSON string, number, boolean or array of them is also TOML."""
     if isinstance(value, dict):
@@ -109,13 +113,18 @@ class CodexEvents:
             return self._item(_object(event.get("item")), kind)
         if kind == "turn.completed":
             usage = _object(event.get("usage"))
-            total = sum(
-                value
-                for key in ("input_tokens", "output_tokens")
-                if isinstance(value := usage.get(key), int)
+            raw_input = _int(usage.get("input_tokens"))
+            cached = _int(usage.get("cached_input_tokens"))
+            raw_output = _int(usage.get("output_tokens"))
+            reasoning = _int(usage.get("reasoning_output_tokens"))
+            tokens = TokenUsage(
+                input=max(0, raw_input - cached),
+                cached=cached,
+                output=max(0, raw_output - reasoning),
+                reasoning=reasoning,
             )
             answered: list[HarnessEvent] = [FinalAnswer(self._answer)]
-            return [TokenUsage(total), *answered] if total else answered
+            return [tokens, *answered] if tokens.total else answered
         if kind == "turn.failed":
             return [_error(str(_object(event.get("error")).get("message") or "the turn failed"))]
         # A bare `error` event is a retry, or is repeated by `turn.failed`.

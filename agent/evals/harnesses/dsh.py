@@ -77,27 +77,44 @@ def eval_gateway(environ: dict[str, str]) -> tuple[str, str, list[str]]:
     return upstream_url, environ.get("GARDEN_EVAL_UPSTREAM_KEY", ""), models
 
 
-def _token_total(value: object) -> int | None:
+def _non_negative_int(value: object) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    return None
+
+
+def _token_usage(value: object) -> TokenUsage | None:
     usage = _object(value)
     if usage is None:
         return None
-    total = usage.get("totalTokens")
+    total = _non_negative_int(usage.get("totalTokens"))
     # dsh writes zeros when a request reported nothing, and every real request uses tokens.
     if total == 0:
         return None
-    if isinstance(total, int) and not isinstance(total, bool) and total > 0:
-        return total
-    input_tokens = usage.get("inputTokens")
-    output_tokens = usage.get("outputTokens")
-    if (
-        isinstance(input_tokens, int)
-        and not isinstance(input_tokens, bool)
-        and input_tokens >= 0
-        and isinstance(output_tokens, int)
-        and not isinstance(output_tokens, bool)
-        and output_tokens >= 0
-    ):
-        return input_tokens + output_tokens
+    input_tokens = _non_negative_int(usage.get("inputTokens"))
+    output_tokens = _non_negative_int(usage.get("outputTokens"))
+    cached_tokens = (
+        _non_negative_int(usage.get("cachedInputTokens"))
+        or _non_negative_int(usage.get("cacheReadInputTokens"))
+        or _non_negative_int(usage.get("cachedTokens"))
+        or 0
+    )
+    reasoning_tokens = (
+        _non_negative_int(usage.get("reasoningTokens"))
+        or _non_negative_int(usage.get("reasoningOutputTokens"))
+        or 0
+    )
+    if input_tokens is not None and output_tokens is not None:
+        parsed = TokenUsage(
+            input=input_tokens,
+            cached=cached_tokens,
+            output=output_tokens,
+            reasoning=reasoning_tokens,
+        )
+        if parsed.total > 0:
+            return parsed
+    if total is not None and total > 0:
+        return TokenUsage(input=total)
     return None
 
 
@@ -141,8 +158,8 @@ class DshEvents:
             name = event.get("tool")
             return [ToolCall(name if isinstance(name, str) else "unknown", event.get("input"))]
         if kind == "status" and event.get("phase") == "step_end":
-            tokens = _token_total(event.get("usage"))
-            return [] if tokens is None else [TokenUsage(tokens)]
+            tokens = _token_usage(event.get("usage"))
+            return [] if tokens is None else [tokens]
         if kind == "status" and event.get("phase") == "turn_end":
             reason = _object(event.get("reason")) or {}
             failed = reason.get("kind") == "error"
