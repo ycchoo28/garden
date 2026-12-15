@@ -11,7 +11,7 @@
 
 - `collections/` lists and creates collections, holds their access rules, and reports the module health. Tables: `collection` and `collection_rule`.
 - `batches/` opens a batch, takes its files, prepares it in the background, asks for approval, approves, rejects, cancels and undoes it. It also erases one document from every batch of a collection, from search and from file storage. Tables: `import_batch`, `batch_file`, `chunk` and `chunk_range`.
-  Its files are `lifecycle.py` (the state machine), `publish.py` (the pure rules for the staged digest, the documents a batch closes and the risk triggers), `ingest.py` (prepares one batch) and `jobs.py` (runs it through Procrastinate).
+  Its files are `lifecycle.py` (the state machine), `steps.py` (the next steps each state offers, ADR 0033), `publish.py` (the pure rules for the staged digest, the documents a batch closes and the risk triggers), `ingest.py` (prepares one batch) and `jobs.py` (runs it through Procrastinate).
   Erase lives here because it deletes only batch files.
 - `search/` runs hybrid search and preview search, and reads the search log. Tables: `search_log`.
   Its files are `search.py` (shapes candidates into results) and `rrf.py` (reciprocal rank fusion).

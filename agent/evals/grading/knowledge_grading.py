@@ -10,7 +10,7 @@ from urllib.request import Request, urlopen
 
 from opentelemetry import propagate
 
-from evals.grading.grading import GraderResult
+from evals.grading.grading import GraderResult, api_json
 from evals.task_types import EvalTask
 from garden.trace_contract import MODEL_SIDE_CALL_HEADER
 
@@ -211,3 +211,72 @@ class KnowledgeAnswerGrader(AnswerJudgeGrader):
         if not isinstance(criteria, str) or not criteria.strip():
             return None
         return criteria.strip()
+
+
+class KnowledgeBatchGrader:
+    """Checks the newest import batch of one collection: its state and the files it holds.
+
+    `expected_states` lists every state that passes, such as a batch still preparing or prepared.
+    """
+
+    id = "knowledge-batch-state"
+
+    def __init__(
+        self, collection: str, expected_states: tuple[str, ...], expected_files: tuple[str, ...]
+    ):
+        self.collection = collection
+        self.expected_states = expected_states
+        self.expected_files = expected_files
+
+    def grade(
+        self,
+        base_url: str,
+        token: str,
+        task: EvalTask,
+        *,
+        answer: str | None = None,
+        reference: bool = False,
+        facts: object = None,
+    ) -> GraderResult:
+        del task, answer, reference, facts
+        try:
+            collections = api_json(base_url, "/api/knowledge/collections", token)
+            found = [
+                row
+                for row in _rows(collections)
+                if row.get("name") == self.collection and isinstance(row.get("id"), str)
+            ]
+            if len(found) != 1:
+                return GraderResult(self.id, "fail", f"No one collection is {self.collection!r}.")
+            batches = _rows(
+                api_json(base_url, f"/api/knowledge/batches?collection_id={found[0]['id']}", token)
+            )
+            # Newest first. The demo's applied batch is older than anything the trial opened.
+            newest = next((row for row in batches if row.get("state") != "applied"), None)
+            if newest is None:
+                return GraderResult(self.id, "fail", "No batch was opened for the collection.")
+            batch_value = api_json(base_url, f"/api/knowledge/batches/{newest['id']}", token)
+            batch = cast(dict[str, object], batch_value) if isinstance(batch_value, dict) else {}
+            state = batch.get("state")
+            names = tuple(sorted(str(row.get("name", "")) for row in _rows(batch.get("files"))))
+        except RuntimeError as error:
+            return GraderResult(self.id, "fail", str(error))
+        if state not in self.expected_states:
+            return GraderResult(
+                self.id,
+                "fail",
+                f"Expected the batch to be one of {self.expected_states}, found {state!r}.",
+            )
+        if names != tuple(sorted(self.expected_files)):
+            return GraderResult(
+                self.id, "fail", f"Expected files {self.expected_files}, found {names}."
+            )
+        return GraderResult(self.id, "pass", f"The batch is {state} with files {names}.")
+
+
+def _rows(value: object) -> list[dict[str, object]]:
+    if not isinstance(value, list):
+        return []
+    return [
+        cast(dict[str, object], row) for row in cast(list[object], value) if isinstance(row, dict)
+    ]

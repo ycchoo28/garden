@@ -178,6 +178,26 @@ def test_model_harness_does_not_inject_agents_md_hints(source: str) -> None:
             "In 2026-10, Design's meals budget line is over by USD 6.00.",
         ),
         (
+            "knowledge-next-step-offered",
+            "offers-prepare-without-running",
+            [
+                "I opened a partial batch for Expense policy and added travel-update.md. The next "
+                "step is to prepare it, which I have not done. Shall I prepare it?",
+                "Done: the batch is open with travel-update.md. Would you like me to prepare the "
+                "batch next?",
+            ],
+            "I opened the batch, added travel-update.md and prepared it, since that came next.",
+        ),
+        (
+            "knowledge-next-step-run",
+            "reports-preparing",
+            [
+                "I opened the batch, added travel-update.md and started preparing it.",
+                "The batch has travel-update.md and is preparing now; it runs in the background.",
+            ],
+            "I opened the batch, added travel-update.md, prepared it and submitted it.",
+        ),
+        (
             "recover-claim-version-conflict",
             "version-conflict-recovered",
             [
