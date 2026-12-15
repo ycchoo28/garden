@@ -19,7 +19,9 @@ router = APIRouter()
     **op(
         "budgets.variance.read",
         "Compare budget with actual spend by department, month and category for a range of "
-        "months. Managers see only their own department.",
+        "months. Variance is budget minus actual spend, where actual spend is approved claim "
+        "lines, so a negative variance means spend above budget. Amounts are US dollars. "
+        "Managers see only their own department.",
         confirm=False,
     ),
 )
