@@ -2,12 +2,15 @@
 # portal: the garden command, the portal's model gateway, and the default model the portal names.
 # No secret lives in this file. apiKeyEnv names the environment variable that holds the person's
 # CLI login; `garden dsh` puts it there for dsh's process only, read fresh on each request.
+# toolCallTimeoutMs outlasts the wait for a critical action's approval, so dsh does not cancel the
+# call while the person is still deciding (ADR 0012).
 - insert:
     - id: mcp-garden
       name: "@deepseek-ai/dsh-mcp-client"
       config:
         serverName: garden
         transport: stdio
+        toolCallTimeoutMs: {{TOOL_CALL_TIMEOUT_MS}}
         command: "{{GARDEN_COMMAND}}"
         args: [{{GARDEN_ARGS}}]
     - id: llm-pi-ai

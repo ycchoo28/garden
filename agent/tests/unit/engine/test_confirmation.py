@@ -79,6 +79,8 @@ def test_a_critical_call_waits_for_approval_and_then_runs_once(
     assert f"{portal.url}/agent/confirmations/conf-1" in stderr
     result = _reply(messages)
     assert result["isError"] is False
+    # A client that shows no log notifications, such as dsh, finds the link in the result.
+    assert f"{portal.url}/agent/confirmations/conf-1" in result["content"][-1]["text"]
     assert portal.deleted == [SHA]
     # The approval was spent by the one retry that ran the action.
     assert portal.retries == ["conf-1"]
@@ -93,6 +95,7 @@ def test_a_rejected_call_does_not_run_and_says_so(portal: FakePortal, env: dict[
     result = _reply(messages)
     assert result["isError"] is True
     assert _error_title(result) == "The person rejected this action"
+    assert f"{portal.url}/agent/confirmations/conf-1" in result["content"][-1]["text"]
     assert portal.deleted == []
 
 
