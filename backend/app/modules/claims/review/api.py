@@ -9,11 +9,14 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
+from app.core.agent import ConfirmAction, confirm_agent_action
 from app.core.users import CurrentPerson, require
 from app.modules.claims.review.schemas import ClaimDecisionIn, outcome_of
 from app.modules.claims.review.service import ReviewService, get_review_service
 from app.modules.claims.schemas import ClaimDetailOut, ClaimSummaryOut
 from app.shared.operations import op
+
+DECIDE_OPERATION = "claims.claim.decide"
 
 router = APIRouter()
 
@@ -39,19 +42,21 @@ async def approval_queue(
     "/{claim_id}/decision",
     response_model=ClaimDetailOut,
     **op(
-        "claims.claim.decide",
+        DECIDE_OPERATION,
         "Approve or reject the claim's current step. A rejection needs a reason. "
         "Person-only: an agent cannot approve or reject a claim.",
         tool=False,
-        confirm=False,
+        confirm=True,
     ),
 )
 async def decide_claim(
     claim_id: uuid.UUID,
     body: ClaimDecisionIn,
     person: Annotated[CurrentPerson, require("claims.decide")],
+    confirm: Annotated[ConfirmAction, confirm_agent_action(DECIDE_OPERATION)],
     service: Annotated[ReviewService, Depends(get_review_service)],
 ) -> ClaimDetailOut:
+    await confirm()
     detail = await service.decide(
         person,
         claim_id,
