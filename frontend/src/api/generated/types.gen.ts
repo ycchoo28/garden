@@ -352,6 +352,10 @@ export type ClaimDetailOut = {
      * Lines
      */
     lines: Array<ClaimLineOut>;
+    /**
+     * Next Steps
+     */
+    next_steps: Array<ClaimNextStepOut>;
 };
 
 /**
@@ -386,6 +390,50 @@ export type ClaimLineOut = {
      * Spent On
      */
     spent_on: string;
+};
+
+/**
+ * ClaimNextStepOut
+ *
+ * A step the server offers next for a claim (ADR 0033). It is advice, not a permit.
+ *
+ * Act on `kind`, `operation` and `arguments`. `label` and `reason` are for display only.
+ */
+export type ClaimNextStepOut = {
+    /**
+     * Arguments
+     */
+    arguments: {
+        [key: string]: string;
+    };
+    /**
+     * Critical
+     */
+    critical: boolean;
+    /**
+     * Kind
+     */
+    kind: 'add_line' | 'submit' | 'decide';
+    /**
+     * Label
+     */
+    label: string;
+    /**
+     * Needs
+     */
+    needs: Array<'file'>;
+    /**
+     * Operation
+     */
+    operation: string;
+    /**
+     * Person Only
+     */
+    person_only: boolean;
+    /**
+     * Reason
+     */
+    reason: string;
 };
 
 /**
@@ -1064,6 +1112,50 @@ export type ModelListOut = {
 };
 
 /**
+ * MonthNextStepOut
+ *
+ * A step the server offers next for a closed month (ADR 0033). It is advice, not a permit.
+ *
+ * Act on `kind`, `operation` and `arguments`. `label` and `reason` are for display only.
+ */
+export type MonthNextStepOut = {
+    /**
+     * Arguments
+     */
+    arguments: {
+        [key: string]: string;
+    };
+    /**
+     * Critical
+     */
+    critical: boolean;
+    /**
+     * Kind
+     */
+    kind: 'read_variance';
+    /**
+     * Label
+     */
+    label: string;
+    /**
+     * Needs
+     */
+    needs: Array<string>;
+    /**
+     * Operation
+     */
+    operation: string;
+    /**
+     * Person Only
+     */
+    person_only: boolean;
+    /**
+     * Reason
+     */
+    reason: string;
+};
+
+/**
  * MonthOut
  */
 export type MonthOut = {
@@ -1075,6 +1167,10 @@ export type MonthOut = {
      * Closed By
      */
     closed_by: string;
+    /**
+     * Next Steps
+     */
+    next_steps: Array<MonthNextStepOut>;
     /**
      * Reason
      */

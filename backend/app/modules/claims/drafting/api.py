@@ -14,7 +14,12 @@ from app.core.agent import ConfirmAction, confirm_agent_action
 from app.core.users import CurrentPerson, require
 from app.modules.claims.drafting.schemas import AddLineIn, CreateClaimIn, VoidLineIn
 from app.modules.claims.drafting.service import ClaimsService, get_claims_service
-from app.modules.claims.schemas import ClaimDetailOut, ClaimSummaryOut, VersionIn
+from app.modules.claims.schemas import (
+    CLAIM_STEP_LISTS,
+    ClaimDetailOut,
+    ClaimSummaryOut,
+    VersionIn,
+)
 from app.modules.claims.views import ClaimFilters
 from app.shared.operations import op
 from app.shared.paging import Page, Paged
@@ -76,6 +81,7 @@ async def list_claims(
         "Create a draft claim, then add its lines. Only the person can certify and submit it, "
         "in the portal: an agent cannot.",
         confirm=False,
+        collections=CLAIM_STEP_LISTS,
     ),
 )
 async def create_claim(
@@ -91,8 +97,10 @@ async def create_claim(
     response_model=ClaimDetailOut,
     **op(
         "claims.claim.read",
-        "Read one claim with its lines, receipts and decision history. Amounts are US dollars.",
+        "Read one claim with its lines, receipts, decision history and the steps offered next. "
+        "Amounts are US dollars.",
         confirm=False,
+        collections=CLAIM_STEP_LISTS,
     ),
 )
 async def read_claim(
@@ -112,6 +120,7 @@ async def read_claim(
         "Add a categorised line to a draft or rejected claim. Attach the receipt file first, "
         "then pass its SHA-256 as receipt_sha256.",
         confirm=False,
+        collections=CLAIM_STEP_LISTS,
     ),
 )
 async def add_line(
@@ -140,6 +149,7 @@ async def add_line(
         "claims.line.void",
         "Void a line on a draft or rejected claim. The line stays in the history.",
         confirm=False,
+        collections=CLAIM_STEP_LISTS,
     ),
 )
 async def void_line(
@@ -167,6 +177,7 @@ async def void_line(
         "Certify and submit a claim for approval. Person-only: an agent cannot submit a claim.",
         tool=False,
         confirm=False,
+        collections=CLAIM_STEP_LISTS,
     ),
 )
 async def submit_claim(
@@ -188,6 +199,7 @@ async def submit_claim(
         "Withdraw a submitted claim before anyone has decided it. The person confirms this first. "
         "A withdrawn claim cannot be changed or submitted again.",
         confirm=True,
+        collections=CLAIM_STEP_LISTS,
     ),
 )
 async def withdraw_claim(

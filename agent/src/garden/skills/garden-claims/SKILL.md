@@ -55,6 +55,17 @@ Tell the person the claim is ready, and that they must certify and submit it in 
   Nobody approves their own claim, and nobody decides two steps of one run.
 - When a claim is rejected, the claimant may correct it, and submit it again.
 
+## Next steps
+
+A claim's read and the result of each claim operation carry `next_steps` (see the garden-basics skill).
+The kinds are:
+
+- `add_line`: add a line with `claims.line.add`. It `needs` a receipt `file`, so ask the person for its path.
+- `submit`: certify and submit the claim with `claims.claim.submit`. It is `person_only` for an Agent login, so tell the person to submit it in the portal.
+- `decide`: approve or reject the claim with `claims.claim.decide`. It is `person_only` for an Agent login, so tell the person to decide it in the portal.
+
+For a claimant whose claim is waiting for approval, and for approved or withdrawn claims, the list is empty.
+
 ## Permissions
 
 - `employee` holds `claims.view`, `claims.create`, `claims.submit` and `claims.withdraw`.

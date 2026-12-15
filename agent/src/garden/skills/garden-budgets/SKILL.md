@@ -53,6 +53,13 @@ A closed month never reopens, and no claim line dated in it can be added, voided
 Closing a month with no claim lines is allowed.
 There is no reopen action, so a correction needs a new decision by the person.
 
+## Next steps
+
+Closing a month (`budgets.month.close`) and listing closed months (`budgets.month.list`) carry `next_steps` (see the garden-basics skill).
+The kind is:
+
+- `read_variance`: check the variance report for that month with `budgets.variance.read`.
+
 ## Permissions
 
 - `budgets.view`: every manager, and finance and admin (`budgets.line.list`, `budgets.line.history`, `budgets.variance.read`).

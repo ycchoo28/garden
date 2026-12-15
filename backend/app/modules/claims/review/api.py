@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends
 from app.core.users import CurrentPerson, require
 from app.modules.claims.review.schemas import ClaimDecisionIn, outcome_of
 from app.modules.claims.review.service import ReviewService, get_review_service
-from app.modules.claims.schemas import ClaimDetailOut, ClaimSummaryOut
+from app.modules.claims.schemas import CLAIM_STEP_LISTS, ClaimDetailOut, ClaimSummaryOut
 from app.shared.operations import op
 
 router = APIRouter()
@@ -44,6 +44,7 @@ async def approval_queue(
         "Person-only: an agent cannot approve or reject a claim.",
         tool=False,
         confirm=False,
+        collections=CLAIM_STEP_LISTS,
     ),
 )
 async def decide_claim(
