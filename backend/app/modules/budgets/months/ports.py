@@ -11,13 +11,17 @@ from app.modules.budgets.months.service import MonthsService, get_months_service
 
 
 class BudgetClosedMonths:
-    """Closed months as the budgets module records them."""
+    """Closed months as the budgets module records them.
+
+    Claims asks only before it changes a line, so the answer holds the ledger lock (ADR 0019) in
+    the request's transaction until claims commits the change.
+    """
 
     def __init__(self, months: MonthsService) -> None:
         self._months = months
 
     async def closed_among(self, months: frozenset[str]) -> frozenset[str]:
-        return await self._months.closed_among(months)
+        return await self._months.closed_among_for_change(months)
 
 
 def get_closed_months_for_claims(

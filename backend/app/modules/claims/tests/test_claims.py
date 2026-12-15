@@ -496,6 +496,27 @@ async def test_a_month_closed_in_budgets_refuses_claim_lines_for_it(
 
 
 @pytest.mark.asyncio
+async def test_a_line_in_a_month_closed_in_budgets_cannot_be_voided(
+    client: AsyncClient, identity: FakeIdentity
+) -> None:
+    await sign_in(client, identity, MARCUS)
+    claim = await add_line(client, await new_claim(client), spent_on="2026-10-02")
+    line_id = claim["lines"][0]["id"]
+    await sign_in(client, identity, LENA)
+    closed = await client.post("/api/budgets/months/2026-10/close", json={"reason": "Books sent"})
+    assert closed.status_code == 201, closed.text
+    await sign_in(client, identity, MARCUS)
+    refused = await client.post(
+        f"/api/claims/{claim['claim']['id']}/lines/{line_id}/void",
+        json={"expected_version": claim["claim"]["version"], "reason": "Duplicate"},
+    )
+    assert refused.status_code == 422
+    assert "2026-10" in refused.text
+    kept = await reload(client, claim)
+    assert [line["id"] for line in kept["lines"]] == [line_id]
+
+
+@pytest.mark.asyncio
 async def test_approved_spend_counts_only_approved_claims_by_department_month_and_category(
     client: AsyncClient, identity: FakeIdentity, app: FastAPI
 ) -> None:
