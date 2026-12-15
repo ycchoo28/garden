@@ -2,8 +2,9 @@
 // address means that going back from a claim, reloading or sharing a link shows the same list.
 
 export const CLAIM_PAGE_SIZE = 25;
-// The API refuses an offset beyond this, so later pages cannot be opened.
-const MAX_OFFSET = 10_000;
+// The API refuses an offset beyond this, so later pages cannot be opened. A test holds it to the
+// `offset` maximum of the generated contract.
+export const MAX_OFFSET = 10_000;
 const MAX_SEARCH_LENGTH = 200;
 
 export interface ClaimFilters {

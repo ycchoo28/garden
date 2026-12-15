@@ -160,7 +160,9 @@ def _tool_for(
     returns = result_line(openapi, operation)
     if paging is not None:
         # A host may not show `outputSchema` to the model, so the description names the fields too.
-        summary = " ".join(filter(None, (summary, returns, paging_line(paging))))
+        limit = next((param for param in query_params if param.name == "limit"), None)
+        line = paging_line(paging, limit.schema.get("default") if limit else None)
+        summary = " ".join(filter(None, (summary, returns, line)))
     return Tool(
         op_id=op_id,
         method=method,

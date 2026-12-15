@@ -138,3 +138,14 @@ def test_a_cursor_only_continues_the_same_list_and_filters() -> None:
         with pytest.raises(Unprocessable) as refused:
             rule.read_cursor(cursor, operation=operation, filters=filters, keys=keys)
         assert [error.field for error in refused.value.errors or []] == ["query.cursor"]
+
+
+def test_an_offset_page_never_points_past_the_maximum_offset() -> None:
+    rule = _paged(mode=Offset(max_offset=100))
+    more = list(range(11))
+    assert rule.offset_page(more, limit=10, offset=90, total=500).next == 100
+    assert rule.offset_page(more, limit=10, offset=95, total=500).next is None
+    assert rule.offset_page(more, limit=10, offset=100, total=500).next is None
+    assert rule.offset_page(more[:10], limit=10, offset=0, total=10).next is None
+    with pytest.raises(ValueError):
+        _paged(mode=Cursor(reason="new rows")).offset_page(more, limit=10, offset=0, total=None)
