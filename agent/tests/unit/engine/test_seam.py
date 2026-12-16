@@ -99,8 +99,8 @@ def test_a_critical_call_waits_for_approval_then_runs_once(
 
     assert result is None
     assert portal.deleted == [SHA]
-    # The first request had no confirmation; the retry names the approved one, and it ran once.
-    assert portal.retries == ["conf-1"]
+    # Approval ran the stored request without a retry header (ADR 0037).
+    assert portal.retries == []
     assert messages and f"{portal.url}/agent/confirmations/conf-1" in messages[0]
 
 
@@ -151,7 +151,6 @@ def test_mcp_critical_call_sends_the_approval_link_as_a_notice(
     portal: FakePortal, make_engine: Callable[..., Engine]
 ) -> None:
     engine = make_engine(sleep=_approve_pending(portal))
-    notices: list[str] = []
     reply = handle(
         engine,
         {
@@ -160,12 +159,13 @@ def test_mcp_critical_call_sends_the_approval_link_as_a_notice(
             "method": "tools/call",
             "params": {"name": "files_file_delete", "arguments": {"sha256": SHA}},
         },
-        notify=notices.append,
     )
     assert reply is not None
     assert reply["result"]["isError"] is False
-    assert any(f"{portal.url}/agent/confirmations/conf-1" in notice for notice in notices)
-    assert portal.deleted == [SHA]
+    structured = reply["result"]["structuredContent"]
+    assert structured["confirmation_required"] is True
+    assert structured["approve_url"] == f"{portal.url}/agent/confirmations/conf-1"
+    assert portal.deleted == []
 
 
 def _sign_in_link(capsys: CaptureFixture[str]) -> str:

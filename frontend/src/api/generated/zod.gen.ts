@@ -122,6 +122,28 @@ export const zClaimLineOut = z.object({
 });
 
 /**
+ * ClaimNextStepOut
+ *
+ * A step the server offers next for a claim (ADR 0033). It is advice, not a permit.
+ *
+ * Act on `kind`, `operation` and `arguments`. `label` and `reason` are for display only.
+ */
+export const zClaimNextStepOut = z.object({
+    arguments: z.record(z.string(), z.string()),
+    critical: z.boolean(),
+    kind: z.enum([
+        'add_line',
+        'submit',
+        'decide'
+    ]),
+    label: z.string(),
+    needs: z.array(z.literal('file')).max(1),
+    operation: z.string(),
+    person_only: z.boolean(),
+    reason: z.string()
+});
+
+/**
  * ClaimSummaryOut
  */
 export const zClaimSummaryOut = z.object({
@@ -474,11 +496,30 @@ export const zModelListOut = z.object({
 });
 
 /**
+ * MonthNextStepOut
+ *
+ * A step the server offers next for a closed month (ADR 0033). It is advice, not a permit.
+ *
+ * Act on `kind`, `operation` and `arguments`. `label` and `reason` are for display only.
+ */
+export const zMonthNextStepOut = z.object({
+    arguments: z.record(z.string(), z.string()),
+    critical: z.boolean(),
+    kind: z.literal('read_variance'),
+    label: z.string(),
+    needs: z.array(z.string()).max(1),
+    operation: z.string(),
+    person_only: z.boolean(),
+    reason: z.string()
+});
+
+/**
  * MonthOut
  */
 export const zMonthOut = z.object({
     closed_at: z.iso.datetime(),
     closed_by: z.uuid(),
+    next_steps: z.array(zMonthNextStepOut).max(1),
     reason: z.string(),
     year_month: z.string()
 });
@@ -606,7 +647,8 @@ export const zClaimDetailOut = z.object({
     actions: zActionsOut,
     claim: zClaimSummaryOut,
     history: z.array(zRunOut),
-    lines: z.array(zClaimLineOut)
+    lines: z.array(zClaimLineOut),
+    next_steps: z.array(zClaimNextStepOut).max(3)
 });
 
 /**

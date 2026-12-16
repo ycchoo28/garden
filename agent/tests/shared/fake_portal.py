@@ -486,11 +486,7 @@ class _Handler(BaseHTTPRequestHandler):
             fields=texts,
         )
         self.fake.uploads.append(upload)
-        if self.fake.gate_uploads and not self._confirmed():
-            upload.status = self.sent_status
-            return
         digest = hashlib.sha256(data).hexdigest()
-        upload.status = status
         if route == "/api/files":
             body: dict[str, Any] = {
                 "sha256": digest,
@@ -500,6 +496,27 @@ class _Handler(BaseHTTPRequestHandler):
             }
         else:
             body = {"batch_id": route.split("/")[4], "name": filename, "sha256": digest}
+        if self.fake.gate_uploads and not self._confirmed(
+            operation="files.file.upload",
+            action=lambda: (
+                self.fake.uploads.append(
+                    Upload(
+                        route=route,
+                        status=status,
+                        field=field_name,
+                        filename=filename,
+                        content_type=content_type,
+                        data=data,
+                        fields=texts,
+                    )
+                )
+                or status,
+                body,
+            ),
+        ):
+            upload.status = self.sent_status
+            return
+        upload.status = status
         self._send(status, body)
 
     def do_DELETE(self) -> None:

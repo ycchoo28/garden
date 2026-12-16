@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 
 import type { ClaimDetailOut } from '../../../api/generated/types.gen';
 import {
@@ -14,7 +14,15 @@ import {
   filesFileUploadMutation,
 } from '../../../api/generated/@tanstack/vue-query.gen';
 import { problemMessage } from '../../../shared/problem';
-import { PageHeader, SectionCard } from '../../../shared/ui';
+import {
+  type NextStep,
+  NextStepCard,
+  NextStepDialog,
+  PageHeader,
+  rememberLater,
+  SectionCard,
+  stepToOffer,
+} from '../../../shared/ui';
 import ClaimStatus from '../ClaimStatus.vue';
 import {
   categoryLabel,
@@ -34,10 +42,35 @@ const categoriesQuery = useQuery(() => budgetsCategoryListOptions());
 // Every change returns the claim as it now stands, so the page shows the new version at once.
 const actionError = ref('');
 
+// The next step comes from the server (ADR 0033). The dialog opens only right after the person's
+// own action, when the claim then offers exactly one step they did not put off with "Later".
+const offeredStep = ref<NextStep | null>(null);
+
+function putOff(step: NextStep): void {
+  if (detail.value) rememberLater(localStorage, detail.value.claim.id, detail.value.claim.status, step.kind);
+  offeredStep.value = null;
+}
+
+// Opening a step shows its control on this page. It never runs the step.
+const stepTargets: Record<string, string> = {
+  add_line: 'claim-line-category',
+  submit: 'claim-certify',
+  decide: 'claim-decision-reason',
+};
+
+async function openStep(step: NextStep): Promise<void> {
+  offeredStep.value = null;
+  await nextTick();
+  const target = document.getElementById(stepTargets[step.kind] ?? '');
+  target?.scrollIntoView({ block: 'center' });
+  target?.focus();
+}
+
 function onChanged(next: ClaimDetailOut): void {
   actionError.value = '';
   queryClient.setQueryData(readOptions().queryKey, next);
   void queryClient.invalidateQueries({ queryKey: claimsClaimListOptions().queryKey });
+  offeredStep.value = stepToOffer(localStorage, next.claim.id, next.claim.status, next.next_steps);
 }
 
 // A refused change, such as a stale version (409), shows its reason and reloads the claim.
@@ -180,6 +213,12 @@ const canReject = computed(() => reason.value.trim() !== '' && !busy.value);
       {{ actionError }}
     </p>
 
+    <NextStepCard
+      :steps="detail.next_steps"
+      class="mb-6"
+      @open="openStep"
+    />
+
     <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <div class="min-w-0 space-y-6">
         <SectionCard
@@ -294,6 +333,7 @@ const canReject = computed(() => reason.value.trim() !== '' && !busy.value);
             <label class="block">
               <span class="mb-1 block text-sm font-medium">Category</span>
               <select
+                id="claim-line-category"
                 v-model="category"
                 :disabled="categoriesQuery.isPending.value || categoriesQuery.isError.value || !categoriesQuery.data.value?.length"
                 class="w-full rounded-lg border border-line-strong bg-surface px-3 py-2"
@@ -387,6 +427,7 @@ const canReject = computed(() => reason.value.trim() !== '' && !busy.value);
           >
             <label class="flex items-start gap-3">
               <input
+                id="claim-certify"
                 v-model="certified"
                 type="checkbox"
                 class="mt-1 size-4"
@@ -421,6 +462,7 @@ const canReject = computed(() => reason.value.trim() !== '' && !busy.value);
             <label class="block">
               <span class="mb-1 block text-sm font-medium">Reason</span>
               <textarea
+                id="claim-decision-reason"
                 v-model="reason"
                 rows="3"
                 maxlength="1000"
@@ -502,4 +544,10 @@ const canReject = computed(() => reason.value.trim() !== '' && !busy.value);
       </div>
     </div>
   </template>
+
+  <NextStepDialog
+    :step="offeredStep"
+    @open="openStep"
+    @later="putOff"
+  />
 </template>

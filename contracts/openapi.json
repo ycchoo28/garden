@@ -599,13 +599,22 @@
             },
             "title": "Lines",
             "type": "array"
+          },
+          "next_steps": {
+            "items": {
+              "$ref": "#/components/schemas/ClaimNextStepOut"
+            },
+            "maxItems": 3,
+            "title": "Next Steps",
+            "type": "array"
           }
         },
         "required": [
           "claim",
           "lines",
           "history",
-          "actions"
+          "actions",
+          "next_steps"
         ],
         "title": "ClaimDetailOut",
         "type": "object"
@@ -653,6 +662,68 @@
           "receipt_url"
         ],
         "title": "ClaimLineOut",
+        "type": "object"
+      },
+      "ClaimNextStepOut": {
+        "description": "A step the server offers next for a claim (ADR 0033). It is advice, not a permit.\n\nAct on `kind`, `operation` and `arguments`. `label` and `reason` are for display only.",
+        "properties": {
+          "arguments": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Arguments",
+            "type": "object"
+          },
+          "critical": {
+            "title": "Critical",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "add_line",
+              "submit",
+              "decide"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "needs": {
+            "items": {
+              "const": "file",
+              "type": "string"
+            },
+            "maxItems": 1,
+            "title": "Needs",
+            "type": "array"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "person_only": {
+            "title": "Person Only",
+            "type": "boolean"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "operation",
+          "arguments",
+          "label",
+          "reason",
+          "critical",
+          "person_only",
+          "needs"
+        ],
+        "title": "ClaimNextStepOut",
         "type": "object"
       },
       "ClaimSummaryOut": {
@@ -1734,6 +1805,63 @@
         "title": "ModelListOut",
         "type": "object"
       },
+      "MonthNextStepOut": {
+        "description": "A step the server offers next for a closed month (ADR 0033). It is advice, not a permit.\n\nAct on `kind`, `operation` and `arguments`. `label` and `reason` are for display only.",
+        "properties": {
+          "arguments": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Arguments",
+            "type": "object"
+          },
+          "critical": {
+            "title": "Critical",
+            "type": "boolean"
+          },
+          "kind": {
+            "const": "read_variance",
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "needs": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1,
+            "title": "Needs",
+            "type": "array"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "person_only": {
+            "title": "Person Only",
+            "type": "boolean"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "operation",
+          "arguments",
+          "label",
+          "reason",
+          "critical",
+          "person_only",
+          "needs"
+        ],
+        "title": "MonthNextStepOut",
+        "type": "object"
+      },
       "MonthOut": {
         "properties": {
           "closed_at": {
@@ -1745,6 +1873,14 @@
             "format": "uuid",
             "title": "Closed By",
             "type": "string"
+          },
+          "next_steps": {
+            "items": {
+              "$ref": "#/components/schemas/MonthNextStepOut"
+            },
+            "maxItems": 1,
+            "title": "Next Steps",
+            "type": "array"
           },
           "reason": {
             "title": "Reason",
@@ -1759,7 +1895,8 @@
           "year_month",
           "closed_at",
           "closed_by",
-          "reason"
+          "reason",
+          "next_steps"
         ],
         "title": "MonthOut",
         "type": "object"
@@ -3651,6 +3788,18 @@
           "save": true,
           "tool": true
         },
+        "x-collections": {
+          "$[].next_steps": {
+            "cap": 1,
+            "kind": "bounded",
+            "reason": "At most one step of each kind, and the kinds are a closed set of one."
+          },
+          "$[].next_steps[].needs": {
+            "cap": 1,
+            "kind": "bounded",
+            "reason": "Month close steps require no extra caller inputs."
+          }
+        },
         "x-permission": "budgets.month.close"
       }
     },
@@ -3720,6 +3869,18 @@
           "confirm": true,
           "save": true,
           "tool": true
+        },
+        "x-collections": {
+          "$.next_steps": {
+            "cap": 1,
+            "kind": "bounded",
+            "reason": "At most one step of each kind, and the kinds are a closed set of one."
+          },
+          "$.next_steps[].needs": {
+            "cap": 1,
+            "kind": "bounded",
+            "reason": "Month close steps require no extra caller inputs."
+          }
         },
         "x-permission": "budgets.month.close"
       }
@@ -4004,6 +4165,18 @@
           "save": true,
           "tool": true
         },
+        "x-collections": {
+          "$.next_steps": {
+            "cap": 3,
+            "kind": "bounded",
+            "reason": "At most one step of each kind, and the kinds are a closed set of three."
+          },
+          "$.next_steps[].needs": {
+            "cap": 1,
+            "kind": "bounded",
+            "reason": "The only input a claim step needs is a receipt file."
+          }
+        },
         "x-permission": "claims.create"
       }
     },
@@ -4061,7 +4234,7 @@
     },
     "/api/claims/{claim_id}": {
       "get": {
-        "description": "Read one claim with its lines, receipts and decision history. Amounts are US dollars.",
+        "description": "Read one claim with its lines, receipts, decision history and the steps offered next. Amounts are US dollars.",
         "operationId": "claims.claim.read",
         "parameters": [
           {
@@ -4115,6 +4288,18 @@
           "confirm": false,
           "save": true,
           "tool": true
+        },
+        "x-collections": {
+          "$.next_steps": {
+            "cap": 3,
+            "kind": "bounded",
+            "reason": "At most one step of each kind, and the kinds are a closed set of three."
+          },
+          "$.next_steps[].needs": {
+            "cap": 1,
+            "kind": "bounded",
+            "reason": "The only input a claim step needs is a receipt file."
+          }
         },
         "x-permission": "claims.view"
       }
@@ -4186,6 +4371,18 @@
           "save": true,
           "tool": false
         },
+        "x-collections": {
+          "$.next_steps": {
+            "cap": 3,
+            "kind": "bounded",
+            "reason": "At most one step of each kind, and the kinds are a closed set of three."
+          },
+          "$.next_steps[].needs": {
+            "cap": 1,
+            "kind": "bounded",
+            "reason": "The only input a claim step needs is a receipt file."
+          }
+        },
         "x-permission": "claims.decide"
       }
     },
@@ -4255,6 +4452,18 @@
           "confirm": false,
           "save": true,
           "tool": true
+        },
+        "x-collections": {
+          "$.next_steps": {
+            "cap": 3,
+            "kind": "bounded",
+            "reason": "At most one step of each kind, and the kinds are a closed set of three."
+          },
+          "$.next_steps[].needs": {
+            "cap": 1,
+            "kind": "bounded",
+            "reason": "The only input a claim step needs is a receipt file."
+          }
         },
         "x-permission": "claims.create"
       }
@@ -4336,6 +4545,18 @@
           "save": true,
           "tool": true
         },
+        "x-collections": {
+          "$.next_steps": {
+            "cap": 3,
+            "kind": "bounded",
+            "reason": "At most one step of each kind, and the kinds are a closed set of three."
+          },
+          "$.next_steps[].needs": {
+            "cap": 1,
+            "kind": "bounded",
+            "reason": "The only input a claim step needs is a receipt file."
+          }
+        },
         "x-permission": "claims.create"
       }
     },
@@ -4406,6 +4627,18 @@
           "save": true,
           "tool": false
         },
+        "x-collections": {
+          "$.next_steps": {
+            "cap": 3,
+            "kind": "bounded",
+            "reason": "At most one step of each kind, and the kinds are a closed set of three."
+          },
+          "$.next_steps[].needs": {
+            "cap": 1,
+            "kind": "bounded",
+            "reason": "The only input a claim step needs is a receipt file."
+          }
+        },
         "x-permission": "claims.submit"
       }
     },
@@ -4475,6 +4708,18 @@
           "confirm": true,
           "save": true,
           "tool": true
+        },
+        "x-collections": {
+          "$.next_steps": {
+            "cap": 3,
+            "kind": "bounded",
+            "reason": "At most one step of each kind, and the kinds are a closed set of three."
+          },
+          "$.next_steps[].needs": {
+            "cap": 1,
+            "kind": "bounded",
+            "reason": "The only input a claim step needs is a receipt file."
+          }
         },
         "x-permission": "claims.withdraw"
       }

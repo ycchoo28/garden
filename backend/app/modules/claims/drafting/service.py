@@ -30,6 +30,7 @@ from app.modules.claims.rules import (
     month_of,
     status_of,
 )
+from app.modules.claims.steps import claim_step_rules
 from app.modules.claims.views import (
     ClaimDetail,
     ClaimFilters,
@@ -46,6 +47,7 @@ from app.modules.claims.views import (
 from app.shared.clock import Clock, get_clock
 from app.shared.errors import Conflict, Forbidden, NotFound, Unprocessable
 from app.shared.ids import new_id
+from app.shared.next_steps import offer
 
 
 class ClaimsService:
@@ -358,6 +360,9 @@ class ClaimsService:
         if latest is not None and latest.state is RunState.PENDING:
             waiting = await self._approvals.pending_for(approver_of(caller), SUBJECT_TYPE)
             pending_here = any(view.id == latest.id for view in waiting)
+        rules = claim_step_rules(
+            status, is_claimant=is_claimant, has_lines=bool(lines), may_decide=pending_here
+        )
         return ClaimDetail(
             summary=summary_of(claim, latest, total_of(all_lines, claim.id)),
             lines=tuple(
@@ -376,6 +381,7 @@ class ClaimsService:
             can_submit=is_claimant and status in SUBMITTABLE and bool(lines),
             can_withdraw=is_claimant and latest is not None and latest.state is RunState.PENDING,
             can_decide=pending_here,
+            next_steps=tuple(offer(rules, caller, {"claim_id": str(claim.id)})),
         )
 
 

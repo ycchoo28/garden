@@ -252,7 +252,7 @@ export const claimsDecisionQueue = <ThrowOnError extends boolean = false>(option
 /**
  * Read Claim
  *
- * Read one claim with its lines, receipts and decision history. Amounts are US dollars.
+ * Read one claim with its lines, receipts, decision history and the steps offered next. Amounts are US dollars.
  */
 export const claimsClaimRead = <ThrowOnError extends boolean = false>(options: Options<ClaimsClaimReadData, ThrowOnError>): RequestResult<ClaimsClaimReadResponses, ClaimsClaimReadErrors, ThrowOnError> => (options.client ?? client).get<ClaimsClaimReadResponses, ClaimsClaimReadErrors, ThrowOnError>({ url: '/api/claims/{claim_id}', ...options });
 
