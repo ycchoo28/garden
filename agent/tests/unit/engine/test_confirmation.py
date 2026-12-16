@@ -23,7 +23,27 @@ from tests.shared.garden_cli import run_garden, store_token
 SHA = "ab" * 32
 
 
-def _delete_messages() -> list[dict[str, Any]]:
+CONFIRMATION_READ_PATH = {
+    "/api/agent/my-confirmations/{confirmation_id}": {
+        "get": {
+            "operationId": "agent.confirmation.read",
+            "description": "Check whether the person has approved a confirmation.",
+            "x-agent": {"confirm": False, "tool": True, "save": False},
+            "x-permission": "files.view",
+            "parameters": [
+                {
+                    "name": "confirmation_id",
+                    "in": "path",
+                    "required": True,
+                    "schema": {"type": "string"},
+                }
+            ],
+        }
+    }
+}
+
+
+def _delete_and_wait_messages(portal_url: str) -> list[dict[str, Any]]:
     return [
         {
             "jsonrpc": "2.0",
@@ -37,23 +57,32 @@ def _delete_messages() -> list[dict[str, Any]]:
             "method": "tools/call",
             "params": {"name": "files_file_delete", "arguments": {"sha256": SHA}},
         },
+        {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "agent_confirmation_wait",
+                "arguments": {"approve_url": f"{portal_url}/agent/confirmations/conf-1"},
+            },
+        },
     ]
 
 
-def _run_mcp(env: dict[str, str]) -> tuple[list[dict[str, Any]], str]:
-    stdin = "".join(json.dumps(message) + "\n" for message in _delete_messages())
+def _run_mcp(env: dict[str, str], portal_url: str) -> tuple[list[dict[str, Any]], str]:
+    stdin = "".join(json.dumps(message) + "\n" for message in _delete_and_wait_messages(portal_url))
     result = run_garden(env, "mcp", stdin=stdin)
     assert result.returncode == 0, result.stderr
     messages = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
     return messages, result.stderr
 
 
-def _reply(messages: list[dict[str, Any]]) -> dict[str, Any]:
+def _reply(messages: list[dict[str, Any]], request_id: int = 2) -> dict[str, Any]:
     for message in messages:
-        if message.get("id") == 2:
+        if message.get("id") == request_id:
             result: dict[str, Any] = message["result"]
             return result
-    raise AssertionError("no reply to the tool call")
+    raise AssertionError(f"no reply to request {request_id}")
 
 
 def _error_title(result: dict[str, Any]) -> str:
@@ -62,51 +91,56 @@ def _error_title(result: dict[str, Any]) -> str:
     return title
 
 
-def test_a_critical_call_waits_for_approval_and_then_runs_once(
+def test_a_critical_call_returns_approve_url_and_wait_returns_the_stored_result(
     portal: FakePortal, env: dict[str, str]
 ) -> None:
     store_token(env, portal.url, GOOD_TOKEN)
+    portal.extra_paths = CONFIRMATION_READ_PATH
     portal.auto_decision = "approved"
     portal.polls_before_decision = 2
 
-    messages, stderr = _run_mcp(env)
+    messages, _ = _run_mcp(env, portal.url)
 
-    notices = [m for m in messages if m.get("method") == "notifications/message"]
-    assert len(notices) == 1
-    assert notices[0]["params"]["logger"] == "garden"
-    assert f"{portal.url}/agent/confirmations/conf-1" in notices[0]["params"]["data"]
-    # The same link is on the terminal, for the person who ran the agent.
-    assert f"{portal.url}/agent/confirmations/conf-1" in stderr
-    result = _reply(messages)
-    assert result["isError"] is False
-    # A client that shows no log notifications, such as dsh, finds the link in the result.
-    assert f"{portal.url}/agent/confirmations/conf-1" in result["content"][-1]["text"]
+    first = _reply(messages, 2)
+    assert first["isError"] is False
+    first_body = json.loads(first["content"][0]["text"])
+    assert first_body["confirmation_required"] is True
+    assert first_body["confirmation_id"] == "conf-1"
+    assert first_body["approve_url"] == f"{portal.url}/agent/confirmations/conf-1"
+
+    waited = _reply(messages, 3)
+    assert waited["isError"] is False
+    waited_body = json.loads(waited["content"][0]["text"])
+    assert waited_body["approval"] == "approved"
+    assert waited_body["ran"] is True
+    assert waited_body["confirmation_id"] == "conf-1"
     assert portal.deleted == [SHA]
-    # The approval was spent by the one retry that ran the action.
-    assert portal.retries == ["conf-1"]
+    # No retry with X-Garden-Confirmation: approval ran the stored request.
+    assert portal.retries == []
 
 
 def test_a_rejected_call_does_not_run_and_says_so(portal: FakePortal, env: dict[str, str]) -> None:
     store_token(env, portal.url, GOOD_TOKEN)
+    portal.extra_paths = CONFIRMATION_READ_PATH
     portal.auto_decision = "rejected"
 
-    messages, _ = _run_mcp(env)
+    messages, _ = _run_mcp(env, portal.url)
 
-    result = _reply(messages)
+    result = _reply(messages, 3)
     assert result["isError"] is True
     assert _error_title(result) == "The person rejected this action"
-    assert f"{portal.url}/agent/confirmations/conf-1" in result["content"][-1]["text"]
     assert portal.deleted == []
 
 
 def test_an_approval_that_runs_out_does_not_run(portal: FakePortal, env: dict[str, str]) -> None:
     store_token(env, portal.url, GOOD_TOKEN)
+    portal.extra_paths = CONFIRMATION_READ_PATH
     # The portal has closed the confirmation, so nobody can approve it any more.
     portal.auto_decision = "expired"
 
-    messages, _ = _run_mcp(env)
+    messages, _ = _run_mcp(env, portal.url)
 
-    result = _reply(messages)
+    result = _reply(messages, 3)
     assert result["isError"] is True
     assert _error_title(result) == "The approval expired"
     assert portal.deleted == []

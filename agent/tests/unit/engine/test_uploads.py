@@ -182,5 +182,5 @@ def test_a_gated_upload_sends_the_file_again_on_the_retry(
     assert result["sha256"] == _sha(RECEIPT)
     assert [upload.status for upload in portal.uploads] == [428, 200]
     assert [upload.data for upload in portal.uploads] == [RECEIPT, RECEIPT]
-    assert portal.retries == ["conf-1"]
+    assert portal.retries == []
     assert messages and f"{portal.url}/agent/confirmations/conf-1" in messages[0]

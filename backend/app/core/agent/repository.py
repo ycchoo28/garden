@@ -25,6 +25,10 @@ class AgentRepository:
     async def get_confirmation(self, confirmation_id: uuid.UUID) -> Confirmation | None:
         return await self._session.get(Confirmation, confirmation_id)
 
+    async def get_confirmation_for_update(self, confirmation_id: uuid.UUID) -> Confirmation | None:
+        statement = select(Confirmation).where(Confirmation.id == confirmation_id).with_for_update()
+        return (await self._session.execute(statement)).scalar_one_or_none()
+
     async def requests_since(
         self, *, person_id: uuid.UUID, cli_login_id: uuid.UUID | None, since: datetime
     ) -> int:

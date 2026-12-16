@@ -9,7 +9,14 @@ from garden.trace_contract import GARDEN_AGENT_FLAG, GARDEN_AGENT_LOGIN_ID, GARD
 
 from app.core.users.service import CurrentPerson, UserService, get_user_service
 from app.shared.errors import Forbidden
-from app.shared.request_login import VIA_AGENT, VIA_WEB, RequestLogin, current_request_login
+from app.shared.request_login import (
+    CONFIRMED_REQUEST_KEY,
+    VIA_AGENT,
+    VIA_WEB,
+    ConfirmedRequest,
+    RequestLogin,
+    current_request_login,
+)
 
 SESSION_COOKIE = "garden_session"
 
@@ -32,6 +39,34 @@ async def current_person(
 
     Every request sets its own login here, so one request's sign-in never leaks into the next.
     """
+    confirmed = request.scope.get(CONFIRMED_REQUEST_KEY)
+    if isinstance(confirmed, ConfirmedRequest) and confirmed.cli_login_id is not None:
+        agent_allowed = frozenset(
+            permission.name
+            for permission in request.app.state.permissions
+            if permission.agent_allowed
+        )
+        person, login = await service.current_cli_person_by_id(
+            confirmed.cli_login_id,
+            confirmed.person_id,
+            request.app.state.roles,
+            agent_allowed,
+        )
+        request.scope["state"][GARDEN_PERSON_ID] = str(person.id)
+        request.scope["state"][GARDEN_AGENT_LOGIN_ID] = str(login.id)
+        request.scope["state"][GARDEN_AGENT_FLAG] = True
+        _ = current_request_login.set(
+            RequestLogin(
+                via=VIA_AGENT,
+                source=login.source,
+                device=login.device,
+                created_at=login.created_at,
+                cli_login_id=login.id,
+                confirmation_id=str(confirmed.confirmation_id),
+                confirmed_at=confirmed.decided_at,
+            )
+        )
+        return person
     bearer = _bearer_token(request)
     if bearer is not None:
         agent_allowed = frozenset(

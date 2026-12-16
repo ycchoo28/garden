@@ -2,6 +2,7 @@
 
 Status: Accepted, 2026-11-03.
 Extended by [ADR 0032](0032-agents-can-do-everything-the-screens-do.md) (rule 14), which widens `confirm=True` to lifecycle-ending, overwriting, bulk and messaging operations.
+Amended by [ADR 0037](0037-stored-request-approval-and-confirmation-wait.md).
 
 ## Context
 

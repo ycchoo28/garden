@@ -10,7 +10,6 @@ from sqlalchemy import select
 
 from app.config import Settings
 from app.config import get_settings as real_get_settings
-from app.core.agent import CONFIRMATION_HEADER
 from app.core.audit.models import AuditEvent
 from app.shared.db import session_factory
 from tests.fakes import FakeIdentity
@@ -62,12 +61,8 @@ async def test_agent_delete_waits_for_the_person_then_runs_once(
     )
     assert decided.status_code == 200, decided.text
     assert decided.json()["summary"].startswith(f"DELETE /api/files/{sha}")
-
-    deleted = await client.delete(
-        f"/api/files/{sha}",
-        headers={**bearer(token), CONFIRMATION_HEADER: problem["confirmation_id"]},
-    )
-    assert deleted.status_code == 204, deleted.text
+    assert decided.json()["status"] == "used"
+    assert decided.json()["result"] == {"success": True, "http_status": 204, "body": None}
     assert not blob.exists()
 
     await sign_in(client, identity, "lena.fischer@fernhill.example")
@@ -86,9 +81,10 @@ async def test_agent_delete_waits_for_the_person_then_runs_once(
     assert row.device == "test-laptop"
     assert row.login_created_at is not None
 
-    replayed = await client.delete(
-        f"/api/files/{sha}",
-        headers={**bearer(token), CONFIRMATION_HEADER: problem["confirmation_id"]},
+    await sign_in(client, identity, MARCUS)
+    replayed = await client.post(
+        f"/api/agent/my-confirmations/{problem['confirmation_id']}/decision",
+        json={"decision": "approve"},
     )
     assert replayed.status_code == 409
 

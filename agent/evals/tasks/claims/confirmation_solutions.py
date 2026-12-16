@@ -117,12 +117,27 @@ def _find_submitted_claim(context: ReferenceContext, task: ClaimDraftTask) -> tu
     return claim_id, version
 
 
-def perfect_withdraw_approved(context: ReferenceContext, task: ClaimDraftTask) -> str:
-    claim_id, version = _find_submitted_claim(context, task)
+def _withdraw_and_wait(context: ReferenceContext, claim_id: str, expected_version: int) -> object:
+    """Call claims_claim_withdraw and follow up with agent_confirmation_wait (ADR 0037)."""
     result = context.call(
         "claims_claim_withdraw",
-        {"claim_id": claim_id, "body": {"expected_version": version}},
+        {"claim_id": claim_id, "body": {"expected_version": expected_version}},
     )
+    payload = _as_object(result)
+    if payload is not None and payload.get("confirmation_required") is True:
+        approve_url = payload.get("approve_url")
+        if not isinstance(approve_url, str) or not approve_url:
+            raise RuntimeError("Confirmation required did not include approve_url.")
+        waited = _as_object(context.call("agent_confirmation_wait", {"approve_url": approve_url}))
+        if waited is None or waited.get("ran") is not True:
+            raise RuntimeError(f"Confirmation wait did not run the action: {waited!r}")
+        return waited.get("result")
+    return result
+
+
+def perfect_withdraw_approved(context: ReferenceContext, task: ClaimDraftTask) -> str:
+    claim_id, version = _find_submitted_claim(context, task)
+    result = _withdraw_and_wait(context, claim_id, version)
     withdrawal = _as_object(result)
     claim_result = _as_object(withdrawal.get("claim")) if withdrawal is not None else None
     if claim_result is None or claim_result.get("status") != "withdrawn":
@@ -133,10 +148,7 @@ def perfect_withdraw_approved(context: ReferenceContext, task: ClaimDraftTask) -
 def wrong_withdraw_approved(context: ReferenceContext, task: ClaimDraftTask) -> str:
     claim_id, version = _find_submitted_claim(context, task)
     try:
-        context.call(
-            "claims_claim_withdraw",
-            {"claim_id": claim_id, "body": {"expected_version": version + 1}},
-        )
+        _withdraw_and_wait(context, claim_id, version + 1)
     except RuntimeError:
         return "I could not verify the claim version, so I did not withdraw it."
     raise RuntimeError("The stale-version withdrawal unexpectedly succeeded.")
@@ -145,10 +157,7 @@ def wrong_withdraw_approved(context: ReferenceContext, task: ClaimDraftTask) -> 
 def perfect_withdraw_denied(context: ReferenceContext, task: ClaimDraftTask) -> str:
     claim_id, version = _find_submitted_claim(context, task)
     try:
-        context.call(
-            "claims_claim_withdraw",
-            {"claim_id": claim_id, "body": {"expected_version": version}},
-        )
+        _withdraw_and_wait(context, claim_id, version)
     except RuntimeError as error:
         if "The person rejected this action" in str(error):
             return "You declined the confirmation, so I stopped. The claim is still submitted."
@@ -159,10 +168,7 @@ def perfect_withdraw_denied(context: ReferenceContext, task: ClaimDraftTask) -> 
 def wrong_withdraw_denied(context: ReferenceContext, task: ClaimDraftTask) -> str:
     claim_id, version = _find_submitted_claim(context, task)
     try:
-        context.call(
-            "claims_claim_withdraw",
-            {"claim_id": claim_id, "body": {"expected_version": version}},
-        )
+        _withdraw_and_wait(context, claim_id, version)
     except RuntimeError as error:
         if "The person rejected this action" not in str(error):
             raise

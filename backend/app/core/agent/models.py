@@ -24,6 +24,7 @@ class Confirmation(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_id)
     person_id: Mapped[uuid.UUID]
+    cli_login_id: Mapped[uuid.UUID | None] = mapped_column(default=None)
     login_fingerprint: Mapped[str] = mapped_column(String(64))
     operation: Mapped[str] = mapped_column(String(120))
     method: Mapped[str] = mapped_column(String(10))
@@ -36,6 +37,11 @@ class Confirmation(Base):
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # What the person reads before deciding: the method, the target and the request body as JSON.
     request_summary: Mapped[str | None] = mapped_column(Text)
+    # Exact UTF-8 JSON body stored while pending; cleared when claimed, rejected, or expired.
+    request_body: Mapped[str | None] = mapped_column(Text, default=None)
+    executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    result_status: Mapped[int | None] = mapped_column(Integer, default=None)
+    result_body: Mapped[str | None] = mapped_column(Text, default=None)
 
 
 class Usage(Base):

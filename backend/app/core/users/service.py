@@ -328,6 +328,49 @@ class UserService:
             login,
         )
 
+    async def current_cli_person_by_id(
+        self,
+        cli_login_id: uuid.UUID,
+        person_id: uuid.UUID,
+        roles: tuple[Role, ...],
+        agent_allowed: frozenset[str],
+    ) -> tuple[CurrentPerson, CliLogin]:
+        """Resolve an active CLI login by id for in-process confirmation replay (ADR 0037)."""
+        now = self._clock.now()
+        found = await self._repo.cli_login_with_person_by_id(cli_login_id)
+        if found is None:
+            raise Unauthorized(
+                "Run garden login again. This Agent login is not recognised.",
+                code="agent_login_not_recognised",
+            )
+        login, person = found
+        if person.id != person_id:
+            raise Forbidden(
+                "This confirmation does not belong to that Agent login.",
+                code="confirmation_login_mismatch",
+            )
+        if login.revoked_at is not None:
+            raise Unauthorized(
+                "This Agent login was revoked. Run garden login again.", code="agent_login_revoked"
+            )
+        if login.expires_at is not None and login.expires_at <= now:
+            raise Unauthorized(
+                "This Agent login expired. Create a new Agent login to continue.",
+                code="agent_login_expired",
+            )
+        if not person.is_active:
+            raise Forbidden("This account is not set up for Garden.", code="account_not_set_up")
+        assembled = await self._assemble(person, roles)
+        held = assembled.permissions & agent_allowed
+        return (
+            replace(
+                assembled,
+                permissions=frozenset(held),
+                person_only=assembled.permissions - held,
+            ),
+            login,
+        )
+
     async def list_cli_logins(self, person_id: uuid.UUID) -> list[CliLogin]:
         return list(await self._repo.cli_logins_of(person_id))
 

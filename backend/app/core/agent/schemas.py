@@ -1,13 +1,19 @@
 """Request and response bodies of the agent routes: CLI logins, confirmations and model usage."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
 
 from app.core.agent.service import ConfirmationView
 from app.core.users import CliLogin
+
+
+class ConfirmationResultOut(BaseModel):
+    success: bool
+    http_status: int
+    body: Any = None
 
 
 class ConfirmationOut(BaseModel):
@@ -19,6 +25,8 @@ class ConfirmationOut(BaseModel):
     summary: str | None
     status: str
     expires_at: str
+    executed_at: str | None = None
+    result: ConfirmationResultOut | None = None
 
     @classmethod
     def of(cls, view: ConfirmationView) -> "ConfirmationOut":
@@ -30,6 +38,16 @@ class ConfirmationOut(BaseModel):
             summary=view.summary,
             status=view.status.value,
             expires_at=view.expires_at.isoformat(),
+            executed_at=view.executed_at.isoformat() if view.executed_at is not None else None,
+            result=(
+                ConfirmationResultOut(
+                    success=view.result.success,
+                    http_status=view.result.http_status,
+                    body=view.result.body,
+                )
+                if view.result is not None
+                else None
+            ),
         )
 
 

@@ -7,17 +7,19 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 from http import HTTPStatus
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import Depends
+from starlette.types import ASGIApp
 
 from app.config import Settings, get_settings
 from app.core.agent.models import Confirmation
+from app.core.agent.replay import replay_request
 from app.core.agent.repository import AgentRepository, get_agent_repository
 from app.shared.clock import Clock, get_clock
 from app.shared.errors import Conflict, Forbidden, NotFound, ProblemError, Unprocessable
 from app.shared.ids import new_id
-from app.shared.request_login import RequestLogin
+from app.shared.request_login import ConfirmedRequest, RequestLogin
 
 LIFETIME = timedelta(minutes=10)
 # The request body the person reads on the confirmation page is cut at this many characters.
@@ -40,6 +42,13 @@ class ConfirmationStatus(StrEnum):
 
 
 @dataclass(frozen=True)
+class ConfirmationResult:
+    success: bool
+    http_status: int
+    body: Any = None
+
+
+@dataclass(frozen=True)
 class ConfirmationView:
     id: uuid.UUID
     operation: str
@@ -48,6 +57,8 @@ class ConfirmationView:
     summary: str | None
     status: ConfirmationStatus
     expires_at: datetime
+    executed_at: datetime | None = None
+    result: ConfirmationResult | None = None
 
 
 def login_fingerprint(login: RequestLogin) -> str:
@@ -118,59 +129,54 @@ class ConfirmationService:
         method: str,
         target: str,
         body: bytes,
-        confirmation_id: str | None,
-    ) -> Confirmation:
-        """Pass only with an approved, unused, matching confirmation. Otherwise answer 428.
+        confirmed: ConfirmedRequest | None = None,
+    ) -> None:
+        """Pass only when replaying a claimed confirmation.
 
-        Returns the confirmation it used, so the audit trail can name the approval.
+        Otherwise store the request and answer 428.
         """
         digest = args_digest(operation=operation, method=method, target=target, body=body)
         fingerprint = login_fingerprint(login)
-        now = self._clock.now()
-        if confirmation_id is None:
-            row = Confirmation(
-                id=new_id(),
-                person_id=person_id,
-                login_fingerprint=fingerprint,
-                operation=operation,
-                method=method,
-                target=target,
-                args_digest=digest,
-                created_at=now,
-                expires_at=now + LIFETIME,
-                decided_at=None,
-                approved=None,
-                used_at=None,
-                request_summary=request_summary(method=method, target=target, body=body),
-            )
-            self._repo.add(row)
-            await self._repo.commit()
-            raise self._required(row)
+        if confirmed is not None:
+            if (
+                confirmed.person_id != person_id
+                or confirmed.login_fingerprint != fingerprint
+                or confirmed.operation != operation
+                or confirmed.digest != digest
+            ):
+                raise Forbidden(
+                    "The stored request no longer matches this confirmation.",
+                    code="confirmation_request_mismatch",
+                )
+            return
 
-        row = await self._owned(confirmation_id, person_id)
-        if (
-            row.login_fingerprint != fingerprint
-            or row.operation != operation
-            or row.method != method
-            or row.target != target
-            or row.args_digest != digest
-        ):
-            raise Forbidden(
-                "This confirmation was made for a different request.",
-                code="confirmation_request_mismatch",
-            )
-        status = status_of(row, now)
-        if status is ConfirmationStatus.PENDING:
-            raise self._required(row)
-        if status is ConfirmationStatus.USED:
-            raise Conflict("This confirmation was already used.", code="confirmation_used")
-        if status is not ConfirmationStatus.APPROVED:
-            raise Forbidden(
-                f"This confirmation is {status.value}.", code="confirmation_not_approved"
-            )
-        row.used_at = now
+        try:
+            stored_body = body.decode("utf-8") if body else ""
+        except UnicodeDecodeError as error:
+            raise Unprocessable(
+                "The request body must be UTF-8 JSON.", code="request_body_not_json"
+            ) from error
+        now = self._clock.now()
+        row = Confirmation(
+            id=new_id(),
+            person_id=person_id,
+            cli_login_id=login.cli_login_id,
+            login_fingerprint=fingerprint,
+            operation=operation,
+            method=method,
+            target=target,
+            args_digest=digest,
+            created_at=now,
+            expires_at=now + LIFETIME,
+            decided_at=None,
+            approved=None,
+            used_at=None,
+            request_summary=request_summary(method=method, target=target, body=body),
+            request_body=stored_body,
+        )
+        self._repo.add(row)
         await self._repo.commit()
-        return row
+        raise self._required(row)
 
     async def _owned(self, confirmation_id: str, person_id: uuid.UUID) -> Confirmation:
         """The confirmation, only when the caller owns it. Otherwise it looks absent."""
@@ -186,25 +192,80 @@ class ConfirmationService:
         return row
 
     async def decide(
-        self, *, confirmation_id: uuid.UUID, person_id: uuid.UUID, approve: bool
+        self,
+        *,
+        confirmation_id: uuid.UUID,
+        person_id: uuid.UUID,
+        approve: bool,
+        app: ASGIApp,
     ) -> ConfirmationView:
-        row = await self._owned(str(confirmation_id), person_id)
+        row = await self._repo.get_confirmation_for_update(confirmation_id)
+        if row is None or row.person_id != person_id:
+            raise NotFound("No confirmation has that identifier.", code="confirmation_not_found")
         now = self._clock.now()
         if status_of(row, now) is not ConfirmationStatus.PENDING:
             raise Conflict(
                 "This confirmation is no longer waiting for a decision.",
                 code="confirmation_decided",
             )
+        if not approve:
+            row.decided_at = now
+            row.approved = False
+            row.request_body = None
+            await self._repo.commit()
+            return self._view(row, now)
+
+        stored_body = row.request_body or ""
         row.decided_at = now
-        row.approved = approve
+        row.approved = True
+        row.used_at = now
+        row.request_body = None
         await self._repo.commit()
-        return self._view(row, now)
+
+        confirmed = ConfirmedRequest(
+            confirmation_id=row.id,
+            person_id=row.person_id,
+            cli_login_id=row.cli_login_id,
+            device=None,
+            login_fingerprint=row.login_fingerprint,
+            operation=row.operation,
+            digest=row.args_digest,
+            decided_at=now,
+        )
+        outcome = await replay_request(
+            app,
+            method=row.method,
+            target=row.target,
+            body=stored_body,
+            confirmed=confirmed,
+        )
+        finished_at = self._clock.now()
+        row.executed_at = finished_at
+        row.result_status = outcome.http_status
+        row.result_body = (
+            json.dumps(outcome.body, ensure_ascii=False) if outcome.body is not None else None
+        )
+        await self._repo.commit()
+        return self._view(row, finished_at)
 
     async def view(self, *, confirmation_id: uuid.UUID, person_id: uuid.UUID) -> ConfirmationView:
         row = await self._owned(str(confirmation_id), person_id)
         return self._view(row, self._clock.now())
 
     def _view(self, row: Confirmation, now: datetime) -> ConfirmationView:
+        result: ConfirmationResult | None = None
+        if row.result_status is not None:
+            parsed_body: Any = None
+            if row.result_body is not None:
+                try:
+                    parsed_body = json.loads(row.result_body)
+                except ValueError:
+                    parsed_body = row.result_body
+            result = ConfirmationResult(
+                success=200 <= row.result_status < 300,
+                http_status=row.result_status,
+                body=parsed_body,
+            )
         return ConfirmationView(
             id=row.id,
             operation=row.operation,
@@ -213,6 +274,8 @@ class ConfirmationService:
             summary=row.request_summary,
             status=status_of(row, now),
             expires_at=row.expires_at,
+            executed_at=row.executed_at,
+            result=result,
         )
 
 

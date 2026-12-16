@@ -335,20 +335,60 @@ async def test_oversized_body_is_rejected_before_json_or_base64_decoding(
     assert "1024 bytes" in response.json()["detail"]
 
 
+CONFIRMATION_READ_PATH = {
+    "/api/agent/my-confirmations/{confirmation_id}": {
+        "get": {
+            "operationId": "agent.confirmation.read",
+            "description": "Check whether the person has approved a confirmation.",
+            "x-agent": {"confirm": False, "tool": True, "save": False},
+            "x-permission": "files.view",
+            "parameters": [
+                {
+                    "name": "confirmation_id",
+                    "in": "path",
+                    "required": True,
+                    "schema": {"type": "string"},
+                }
+            ],
+        }
+    }
+}
+
+
 @pytest.mark.asyncio
-async def test_critical_call_streams_confirmation_then_result(
+async def test_critical_call_returns_confirmation_then_wait_streams_progress_and_result(
     hosted_http: httpx.AsyncClient,
     portal: FakePortal,
 ) -> None:
+    portal.extra_paths = CONFIRMATION_READ_PATH
     portal.auto_decision = "approved"
     portal.polls_before_decision = 1
-    raw = await hosted_http.post(
+    first = await hosted_http.post(
         ENDPOINT,
         headers=HEADERS,
         json=_message(
             1,
             "tools/call",
             {"name": "files_file_delete", "arguments": {"sha256": "ab" * 32}},
+        ),
+    )
+    assert first.status_code == 200
+    first_body = json.loads(first.json()["result"]["content"][0]["text"])
+    assert first_body["confirmation_required"] is True
+    approve_url = first_body["approve_url"]
+    assert approve_url.endswith("/agent/confirmations/conf-1")
+
+    raw = await hosted_http.post(
+        ENDPOINT,
+        headers=HEADERS,
+        json=_message(
+            2,
+            "tools/call",
+            {
+                "name": "agent_confirmation_wait",
+                "arguments": {"approve_url": approve_url},
+                "_meta": {"progressToken": 1},
+            },
         ),
     )
     assert raw.status_code == 200
@@ -358,10 +398,10 @@ async def test_critical_call_streams_confirmation_then_result(
         for line in raw.text.splitlines()
         if line.startswith("data: ")
     ]
-    assert events[0]["method"] == "notifications/message"
-    assert "/agent/confirmations/conf-1" in events[0]["params"]["data"]
-    assert events[1]["id"] == 1
-    assert events[1]["result"]["isError"] is False
+    assert events[0]["method"] == "notifications/progress"
+    assert "/agent/confirmations/conf-1" in events[0]["params"]["message"]
+    assert events[-1]["id"] == 2
+    assert events[-1]["result"]["isError"] is False
     assert portal.deleted == ["ab" * 32]
 
 
@@ -401,6 +441,7 @@ async def test_a_socket_failure_while_a_critical_call_waits_is_a_32000_reply(
 
 @pytest.mark.asyncio
 async def test_repeated_sse_disconnects_leave_no_pending_tasks(portal: FakePortal) -> None:
+    portal.extra_paths = CONFIRMATION_READ_PATH
     settings = HostedMCPSettings(
         enabled=True,
         api_base_url=portal.url,
@@ -410,13 +451,18 @@ async def test_repeated_sse_disconnects_leave_no_pending_tasks(portal: FakePorta
     existing_tasks = asyncio.all_tasks()
 
     for request_id in range(1, 6):
+        confirmation_id = f"conf-{request_id}"
+        portal.confirmations[confirmation_id] = "pending"
         request_body = json.dumps(
             _message(
                 request_id,
                 "tools/call",
                 {
-                    "name": "files_file_delete",
-                    "arguments": {"sha256": f"{request_id:064x}"},
+                    "name": "agent_confirmation_wait",
+                    "arguments": {
+                        "approve_url": f"{portal.url}/agent/confirmations/{confirmation_id}"
+                    },
+                    "_meta": {"progressToken": request_id},
                 },
             )
         ).encode("utf-8")
@@ -489,6 +535,7 @@ async def test_confirmation_wait_caps_refuse_a_second_wait_per_login_and_one_ove
     portal: FakePortal,
 ) -> None:
     # One wait per login and two in total: a second login may still wait, a third may not.
+    portal.extra_paths = CONFIRMATION_READ_PATH
     portal.extra_tokens = frozenset({"ag_second-token", "ag_third-token"})
     settings = HostedMCPSettings(
         enabled=True,
@@ -501,8 +548,8 @@ async def test_confirmation_wait_caps_refuse_a_second_wait_per_login_and_one_ove
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
 
-        async def delete(token: str, request_id: int, digest: str) -> httpx.Response:
-            return await client.post(
+        async def request_delete(token: str, request_id: int, digest: str) -> str:
+            response = await client.post(
                 ENDPOINT,
                 headers={**HEADERS, "Authorization": f"Bearer {token}"},
                 json=_message(
@@ -511,17 +558,34 @@ async def test_confirmation_wait_caps_refuse_a_second_wait_per_login_and_one_ove
                     {"name": "files_file_delete", "arguments": {"sha256": digest}},
                 ),
             )
+            assert response.status_code == 200
+            body = json.loads(response.json()["result"]["content"][0]["text"])
+            return str(body["approve_url"])
 
-        first = asyncio.create_task(delete(GOOD_TOKEN, 1, "cd" * 32))
-        await _until(lambda: len(portal.confirmations) == 1)
-        same_login = await delete(GOOD_TOKEN, 2, "ef" * 32)
+        async def wait(token: str, request_id: int, approve_url: str) -> httpx.Response:
+            return await client.post(
+                ENDPOINT,
+                headers={**HEADERS, "Authorization": f"Bearer {token}"},
+                json=_message(
+                    request_id,
+                    "tools/call",
+                    {"name": "agent_confirmation_wait", "arguments": {"approve_url": approve_url}},
+                ),
+            )
+
+        url1 = await request_delete(GOOD_TOKEN, 1, "cd" * 32)
+        url2 = await request_delete("ag_second-token", 2, "12" * 32)
+
+        first = asyncio.create_task(wait(GOOD_TOKEN, 10, url1))
+        await _until(lambda: portal.polls.get("conf-1", 0) >= 0 and len(portal.confirmations) == 2)
+        await asyncio.sleep(0.05)
+        same_login = await wait(GOOD_TOKEN, 11, url1)
         assert "too many confirmations" in same_login.json()["error"]["message"].lower()
 
-        second_login = asyncio.create_task(delete("ag_second-token", 3, "12" * 32))
-        await _until(lambda: len(portal.confirmations) == 2)
-        over_total = await delete("ag_third-token", 4, "34" * 32)
+        second_login = asyncio.create_task(wait("ag_second-token", 12, url2))
+        await asyncio.sleep(0.05)
+        over_total = await wait("ag_third-token", 13, url1)
         assert "too many confirmations" in over_total.json()["error"]["message"].lower()
-        assert len(portal.confirmations) == 2
 
         portal.decide("conf-1", "approved")
         portal.decide("conf-2", "approved")

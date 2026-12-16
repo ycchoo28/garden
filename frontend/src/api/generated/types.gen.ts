@@ -663,6 +663,10 @@ export type CollectionRuleOut = {
  */
 export type ConfirmationOut = {
     /**
+     * Executed At
+     */
+    executed_at?: string | null;
+    /**
      * Expires At
      */
     expires_at: string;
@@ -678,6 +682,7 @@ export type ConfirmationOut = {
      * Operation
      */
     operation: string;
+    result?: ConfirmationResultOut | null;
     /**
      * Status
      */
@@ -690,6 +695,24 @@ export type ConfirmationOut = {
      * Target
      */
     target: string;
+};
+
+/**
+ * ConfirmationResultOut
+ */
+export type ConfirmationResultOut = {
+    /**
+     * Body
+     */
+    body?: unknown;
+    /**
+     * Http Status
+     */
+    http_status: number;
+    /**
+     * Success
+     */
+    success: boolean;
 };
 
 /**

@@ -40,3 +40,4 @@ Records are numbered in the order they were made, and a later record may replace
 | [0034](0034-agent-evals-run-in-several-harnesses.md) | Agent evals run in several harnesses behind one interface |
 | [0035](0035-every-list-declares-how-it-stays-small.md) | Every list in a response declares how it stays small |
 | [0036](0036-eval-fixtures-act-as-people.md) | Eval fixtures act as people through the API, behind a runner-owned proxy and clock |
+| [0037](0037-stored-request-approval-and-confirmation-wait.md) | Approving a confirmation runs the stored request, and MCP waits in a second tool call |

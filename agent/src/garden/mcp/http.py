@@ -16,6 +16,7 @@ from typing import Any
 
 from garden.engine import ContractCache, Engine, PortalClient
 from garden.limits import THREAD_POOL_SIZE
+from garden.mcp.approval import WAIT_TOOL
 from garden.mcp.server import SUPPORTED_VERSIONS, handle
 from garden.shared import GardenError, as_object, is_object
 from garden.trace_contract import GARDEN_AGENT_FLAG, GARDEN_AGENT_LOGIN_ID, GARDEN_PERSON_ID
@@ -224,7 +225,7 @@ class _StreamableHTTPApp:
                 except (GardenError, OSError) as error:
                     await _portal_failure(send, message["id"], error)
                     return
-                if tool is not None and tool.critical:
+                if tool_name == WAIT_TOOL or (tool is not None and tool.critical):
                     pending_key = hashlib.sha256(token.encode("utf-8")).hexdigest()
                     if not await self._reserve(pending_key, settings):
                         await _json_response(
@@ -249,6 +250,9 @@ class _StreamableHTTPApp:
             }
             loop.call_soon_threadsafe(notifications.put_nowait, notification)
 
+        def send_notification(notification: dict[str, Any]) -> None:
+            loop.call_soon_threadsafe(notifications.put_nowait, notification)
+
         def process() -> tuple[int, dict[str, Any] | None]:
             try:
                 return 200, handle(
@@ -257,6 +261,7 @@ class _StreamableHTTPApp:
                     notify=notify,
                     cancel_event=cancel_event,
                     protocol_version=protocol_version,
+                    send=send_notification,
                 )
             except OSError:
                 # The same answer as a portal failure before the tool runs.

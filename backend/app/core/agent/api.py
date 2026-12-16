@@ -7,7 +7,7 @@ Routes only check permissions and call services. The model gateway's routes are 
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import FileResponse, RedirectResponse
 from garden.mcp import HostedMCPSettings, create_streamable_http_app
 from starlette.routing import Match, Mount
@@ -302,6 +302,7 @@ async def read_confirmation(
 async def decide_confirmation(
     confirmation_id: UUID,
     body: DecisionIn,
+    request: Request,
     person: Annotated[CurrentPerson, require("agent.confirmations.decide")],
     service: Annotated[ConfirmationService, Depends(get_confirmation_service)],
 ) -> ConfirmationOut:
@@ -309,5 +310,6 @@ async def decide_confirmation(
         confirmation_id=confirmation_id,
         person_id=person.id,
         approve=body.decision == "approve",
+        app=request.app,
     )
     return ConfirmationOut.of(view)

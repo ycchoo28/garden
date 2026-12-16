@@ -6,7 +6,6 @@ from httpx import AsyncClient
 from sqlalchemy import func, select
 
 from app.config import get_settings
-from app.core.agent import CONFIRMATION_HEADER
 from app.core.agent.models import Confirmation
 from app.core.audit.models import AuditEvent
 from app.shared.db import session_factory
@@ -59,15 +58,16 @@ async def test_a_valid_request_waits_for_approval_and_then_runs_once(
             f"/api/agent/my-confirmations/{confirmation_id}/decision",
             json={"decision": "approve"},
         )
-        assert decided.status_code == 200, decided.text
-        approved = agent | {CONFIRMATION_HEADER: confirmation_id}
-
-        # The handler answers, here mostly 404 because the made-up record does not exist.
-        ran = await good.send(client, approved)
-        assert ran.status_code in (200, 201, 204, 404), f"{operation}: {ran.text}"
-        again = await good.send(client, approved)
+        assert decided.status_code == 200, f"{operation}: {decided.text}"
+        payload = decided.json()
+        assert payload["status"] == "used", f"{operation}: {payload}"
+        # The handler ran in-process, here mostly 404 because the made-up record does not exist.
+        assert payload["result"]["http_status"] in (200, 201, 204, 404), f"{operation}: {payload}"
+        again = await client.post(
+            f"/api/agent/my-confirmations/{confirmation_id}/decision",
+            json={"decision": "approve"},
+        )
         assert again.status_code == 409, f"{operation}: {again.text}"
-        assert "already used" in again.json()["detail"], operation
 
 
 @pytest.mark.asyncio

@@ -82,12 +82,14 @@ async def _challenge(gate: AsyncClient, body: dict[str, str]) -> dict[str, str]:
     return response.json()
 
 
-async def _approve(gate: AsyncClient, confirmation_id: str) -> None:
+async def _approve(gate: AsyncClient, confirmation_id: str) -> dict[str, object]:
     decided = await gate.post(
         f"/api/agent/my-confirmations/{confirmation_id}/decision", json={"decision": "approve"}
     )
     assert decided.status_code == 200, decided.text
-    assert decided.json()["status"] == "approved"
+    payload: dict[str, object] = decided.json()
+    assert payload["status"] == "used"
+    return payload
 
 
 @pytest.mark.asyncio
@@ -103,27 +105,44 @@ async def test_agent_action_without_approval_answers_428_with_the_way_to_approve
 
 
 @pytest.mark.asyncio
-async def test_approved_retry_runs_once_then_is_used(gate: AsyncClient) -> None:
+async def test_approval_runs_the_stored_request_once_and_records_the_result(
+    gate: AsyncClient,
+) -> None:
     problem = await _challenge(gate, {"name": "first"})
-    await _approve(gate, problem["confirmation_id"])
-    headers = {CONFIRMATION_HEADER: problem["confirmation_id"]}
-    ran = await gate.post("/test/gated", json={"name": "first"}, headers=headers)
-    assert ran.status_code == 200, ran.text
-    assert ran.json()["ran"] == "first"
-    again = await gate.post("/test/gated", json={"name": "first"}, headers=headers)
+    decided = await _approve(gate, problem["confirmation_id"])
+    assert decided["result"] == {
+        "success": True,
+        "http_status": 200,
+        "body": {"ran": "first", "for": str(PERSON_ID)},
+    }
+    read = await gate.get(f"/api/agent/my-confirmations/{problem['confirmation_id']}")
+    assert read.status_code == 200
+    assert read.json()["status"] == "used"
+    assert read.json()["result"] == decided["result"]
+    again = await gate.post(
+        f"/api/agent/my-confirmations/{problem['confirmation_id']}/decision",
+        json={"decision": "approve"},
+    )
     assert again.status_code == 409
 
 
 @pytest.mark.asyncio
-async def test_approval_does_not_carry_over_to_a_different_request(gate: AsyncClient) -> None:
+async def test_retrying_with_header_cannot_tamper_with_an_approval(gate: AsyncClient) -> None:
     problem = await _challenge(gate, {"name": "first"})
-    await _approve(gate, problem["confirmation_id"])
     changed = await gate.post(
         "/test/gated",
         json={"name": "second"},
         headers={CONFIRMATION_HEADER: problem["confirmation_id"]},
     )
-    assert changed.status_code == 403
+    assert changed.status_code == 428
+    assert changed.json()["confirmation_id"] != problem["confirmation_id"]
+    # Approving the original confirmation runs the original stored request ("first").
+    decided = await _approve(gate, problem["confirmation_id"])
+    assert decided["result"] == {
+        "success": True,
+        "http_status": 200,
+        "body": {"ran": "first", "for": str(PERSON_ID)},
+    }
 
 
 @pytest.mark.asyncio
@@ -133,13 +152,14 @@ async def test_rejected_confirmation_never_runs(gate: AsyncClient) -> None:
         f"/api/agent/my-confirmations/{problem['confirmation_id']}/decision",
         json={"decision": "reject"},
     )
+    assert rejected.status_code == 200
     assert rejected.json()["status"] == "rejected"
-    retry = await gate.post(
-        "/test/gated",
-        json={"name": "first"},
-        headers={CONFIRMATION_HEADER: problem["confirmation_id"]},
+    assert rejected.json()["result"] is None
+    again = await gate.post(
+        f"/api/agent/my-confirmations/{problem['confirmation_id']}/decision",
+        json={"decision": "approve"},
     )
-    assert retry.status_code == 403
+    assert again.status_code == 409
 
 
 @pytest.mark.asyncio
@@ -147,14 +167,16 @@ async def test_confirmation_expires_after_ten_minutes(
     gate: AsyncClient, clock: MovableClock
 ) -> None:
     problem = await _challenge(gate, {"name": "first"})
-    await _approve(gate, problem["confirmation_id"])
     clock.advance(timedelta(minutes=11))
-    retry = await gate.post(
-        "/test/gated",
-        json={"name": "first"},
-        headers={CONFIRMATION_HEADER: problem["confirmation_id"]},
+    decided = await gate.post(
+        f"/api/agent/my-confirmations/{problem['confirmation_id']}/decision",
+        json={"decision": "approve"},
     )
-    assert retry.status_code == 403
+    assert decided.status_code == 409
+    read = await gate.get(f"/api/agent/my-confirmations/{problem['confirmation_id']}")
+    assert read.status_code == 200
+    assert read.json()["status"] == "expired"
+    assert read.json()["result"] is None
 
 
 @pytest.mark.asyncio
