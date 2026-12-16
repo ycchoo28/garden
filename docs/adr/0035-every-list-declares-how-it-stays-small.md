@@ -41,6 +41,6 @@ The declaration names its table, so that the tie-breaker and the index can be ch
 A new list cannot ship without an answer, and a declaration that stops being true fails a check.
 The tests prove that a named index matches the sort, not that Postgres uses it.
 An offset-paged list can shift while it is read, so a reader checks `total` and starts again when it changed.
-Offsets stop at a maximum, and a list that must be read past it needs a filter or a cursor.
+Offsets stop at a maximum (`next` becomes `null` rather than pointing past it), and a list that must be read past it needs a filter or a cursor.
 The older lists stay unpaged until each is declared.
 [The code patterns](../code-patterns.md#lists) explain how to declare one.

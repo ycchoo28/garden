@@ -11,7 +11,7 @@
 
 ## Interface
 
-Import from `app.core.approvals` only: `ApprovalService` and `get_approval_service`, which start a run, decide a step, withdraw a run and read its state.
+Import from `app.core.approvals` only: `ApprovalService` and `get_approval_service`, which start a run, decide a step, check whether a person may decide the current step (`may_decide`), withdraw a run and read its state.
 It also exports the flow and workflow types (`Flow`, `FlowStep`, `Step`, `Outcome`, `RunState`, `Approver`) and the view types `RunView` and `DecisionView`.
 The core has no routes: `router`, `ROLES` and `PERMISSIONS` are empty, and owning modules expose the decisions they need.
 

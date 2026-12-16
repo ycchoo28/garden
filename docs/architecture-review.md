@@ -15,10 +15,10 @@ Static architecture commands run through `just architecture-check`, included in 
 | Frontend placement, application pages, backend package names and network calls | `scripts/check_frontend_architecture.py` and frontend ESLint |
 | Foreign SQL reads declared; foreign SQL writes refused | `scripts/check_reporting_contracts.py` |
 | Declared reporting tables and columns exist | Database architecture test `test_reporting_contracts.py` |
-| Variance approval parity and role scope | Budget HTTP behavior tests in `test_budget_lines.py` |
+| Variance approval parity and role scope | Budget HTTP and service tests in `test_budget_lines.py` and `test_variance_service.py` |
 | Explicit Critical operation choice | Required `confirm` argument to `op` |
-| Every response list declared, and its cap, sort, index and page parameters true | `backend/tests/architecture/test_collections.py` in backend-check; rules refuse impossible values at startup |
-| Exports have a JSON read, uploads are stored or staged, updates carry a version, critical verbs are confirm=True and problems have a code (ADR 0032) | `backend/tests/architecture/test_agent_rules.py` in backend-check, each with a shrink-only legacy inventory |
+| Every response list declared, and its cap, sort, index and page parameters true | `backend/tests/architecture/test_collections.py` and `test_paging_rules.py` in backend-check; rules refuse impossible values at startup |
+| Exports have a JSON read, uploads are stored or staged, updates carry a version, critical verbs are confirm=True and problems have a code (ADR 0032) | `backend/tests/architecture/test_agent_rules.py` in backend-check, with shrink-only legacy inventories where gaps remain (uploads, versions and problem codes are now at zero) |
 | A paged list returns every row exactly once | Module HTTP behavior tests using `backend/tests/paging.py` |
 | Reviewed Critical operations, public routes, permissions and no cross-schema foreign keys | Backend architecture tests |
 | Agent exhaustive layers and package interfaces | Agent Import Linter and agent architecture checks |

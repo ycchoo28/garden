@@ -44,4 +44,4 @@ Private repository boundaries, code dependency direction and the prohibition on 
 - Module entry points must expose deliberate contracts; re-exporting arbitrary internals does not establish a useful boundary.
 - Service-based reads remain compliant.
   Replacing them with a focused report query requires behavior parity and measurement before any performance claim.
-- The [refactor spec](../refactors/business-ownership-alignment.md) tracks category ownership, frontend application placement and the Variance read change separately from the deferred lint, checks and test redesign.
+- The [refactor record](../refactors/business-ownership-alignment.md) documents the completed category ownership, frontend application placement and Variance read changes; enforcement is recorded in [ADR 0027](0027-architecture-enforcement.md).
