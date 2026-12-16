@@ -28,7 +28,7 @@ from garden.trace_contract import (
     GARDEN_PERSON_ID,
     GEN_AI_OPERATION_NAME,
 )
-from httpx import AsyncClient, Response
+from httpx import AsyncClient
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -645,16 +645,6 @@ async def _read_sse_messages(lines: AsyncIterator[str], count: int) -> list[dict
         if line.startswith("data: "):
             messages.append(json.loads(line.removeprefix("data: ")))
     return messages
-
-
-def _last_sse_message(response: Response) -> dict[str, Any]:
-    """The final JSON-RPC message of a call that streamed its confirmation wait."""
-    messages = [
-        json.loads(line.removeprefix("data: "))
-        for line in response.text.splitlines()
-        if line.startswith("data: ")
-    ]
-    return messages[-1]
 
 
 def _call(request_id: int, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
