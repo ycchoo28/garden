@@ -1,14 +1,24 @@
 <script setup lang="ts">
 import { useMutation, useQuery } from '@tanstack/vue-query';
 import { computed, ref, useId } from 'vue';
+import { useRouter } from 'vue-router';
 
+import type { MonthOut } from '../../../api/generated/types.gen';
 import {
   budgetsMonthCloseMutation,
   budgetsMonthListOptions,
   usersSelfReadOptions,
 } from '../../../api/generated/@tanstack/vue-query.gen';
 import { problemFieldMessages, problemMessage } from '../../../shared/problem';
-import { PageHeader, SectionCard } from '../../../shared/ui';
+import {
+  type NextStep,
+  NextStepCard,
+  NextStepDialog,
+  PageHeader,
+  rememberLater,
+  SectionCard,
+  stepToOffer,
+} from '../../../shared/ui';
 import { BUDGETS_MONTH_CLOSE_PERMISSION } from '../access';
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -23,12 +33,33 @@ const canClose = computed(() => me.value?.permissions.includes(BUDGETS_MONTH_CLO
 const months = useQuery({ ...budgetsMonthListOptions(), enabled: canClose });
 const closedMonths = computed(() => months.data.value ?? []);
 
+const router = useRouter();
 const closeMonthId = useId();
 const closeMonth = ref('');
 const closeReason = ref('');
 const closeError = ref('');
 const closeNote = ref('');
+const lastClosed = ref<MonthOut | null>(null);
+const offeredStep = ref<NextStep | null>(null);
 const close = useMutation(budgetsMonthCloseMutation());
+
+const activeMonth = computed(() => lastClosed.value ?? closedMonths.value[0] ?? null);
+const activeSteps = computed(() => activeMonth.value?.next_steps ?? []);
+
+function putOff(step: NextStep): void {
+  if (activeMonth.value) rememberLater(localStorage, activeMonth.value.year_month, 'closed', step.kind);
+  offeredStep.value = null;
+}
+
+async function openStep(step: NextStep): Promise<void> {
+  offeredStep.value = null;
+  if (step.kind === 'read_variance') {
+    await router.push({
+      path: '/budgets/variance',
+      query: { from: step.arguments.from, to: step.arguments.to },
+    });
+  }
+}
 
 async function runClose(): Promise<void> {
   closeError.value = '';
@@ -38,9 +69,11 @@ async function runClose(): Promise<void> {
       path: { year_month: closeMonth.value },
       body: { reason: closeReason.value },
     });
+    lastClosed.value = closed;
     closeNote.value = `Closed ${closed.year_month}. Its claim lines can no longer change.`;
     closeMonth.value = '';
     closeReason.value = '';
+    offeredStep.value = stepToOffer(localStorage, closed.year_month, 'closed', closed.next_steps);
     await months.refetch();
   } catch (error) {
     closeError.value = [problemMessage(error), ...problemFieldMessages(error)].join(' ');
@@ -61,6 +94,12 @@ function shortTime(value: string): string {
   />
 
   <div class="grid gap-6">
+    <NextStepCard
+      v-if="canClose"
+      :steps="activeSteps"
+      @open="openStep"
+    />
+
     <SectionCard
       title="Closed months"
       description="After a month is closed, no claim line for it can be added or changed."
@@ -144,4 +183,10 @@ function shortTime(value: string): string {
       </template>
     </SectionCard>
   </div>
+
+  <NextStepDialog
+    :step="offeredStep"
+    @open="openStep"
+    @later="putOff"
+  />
 </template>

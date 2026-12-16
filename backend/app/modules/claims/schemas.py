@@ -1,13 +1,16 @@
 """Response shapes shared by the claims features. Money goes out as a two-decimal string."""
 
 import uuid
+from dataclasses import asdict
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
 from app.core.approvals import DecisionView
 from app.modules.claims.views import ClaimDetail, ClaimSummary, RunRecord
+from app.shared.paging import Bounded
 
 
 class VersionIn(BaseModel):
@@ -110,11 +113,40 @@ class ActionsOut(BaseModel):
     can_decide: bool
 
 
+# The lists inside a claim's `next_steps`, declared for every route that returns a claim (ADR 0035).
+CLAIM_NEXT_STEPS = Bounded(
+    cap=3, reason="At most one step of each kind, and the kinds are a closed set of three."
+)
+CLAIM_STEP_NEEDS = Bounded(cap=1, reason="The only input a claim step needs is a receipt file.")
+CLAIM_STEP_LISTS: dict[str, Bounded] = {
+    "$.next_steps": CLAIM_NEXT_STEPS,
+    "$.next_steps[].needs": CLAIM_STEP_NEEDS,
+}
+
+
+class ClaimNextStepOut(BaseModel):
+    """A step the server offers next for a claim (ADR 0033). It is advice, not a permit.
+
+    Act on `kind`, `operation` and `arguments`. `label` and `reason` are for display only.
+    """
+
+    kind: Literal["add_line", "submit", "decide"]
+    operation: str
+    arguments: dict[str, str]
+    label: str
+    reason: str
+    critical: bool
+    person_only: bool
+    needs: list[Literal["file"]] = Field(max_length=CLAIM_STEP_NEEDS.cap)
+
+
 class ClaimDetailOut(BaseModel):
     claim: ClaimSummaryOut
     lines: list[ClaimLineOut]
     history: list[RunOut]
     actions: ActionsOut
+    # Ordered, and empty when no step is obvious. Empty does not mean the work is done.
+    next_steps: list[ClaimNextStepOut] = Field(max_length=CLAIM_NEXT_STEPS.cap)
 
     @classmethod
     def of(cls, detail: ClaimDetail) -> "ClaimDetailOut":
@@ -139,4 +171,7 @@ class ClaimDetailOut(BaseModel):
                 can_withdraw=detail.can_withdraw,
                 can_decide=detail.can_decide,
             ),
+            next_steps=[
+                ClaimNextStepOut.model_validate(asdict(step)) for step in detail.next_steps
+            ],
         )

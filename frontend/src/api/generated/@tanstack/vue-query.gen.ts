@@ -627,7 +627,7 @@ export const claimsClaimReadQueryKey = (options: Options<ClaimsClaimReadData>) =
 /**
  * Read Claim
  *
- * Read one claim with its lines, receipts and decision history. Amounts are US dollars.
+ * Read one claim with its lines, receipts, decision history and the steps offered next. Amounts are US dollars.
  */
 export const claimsClaimReadOptions = (options: Options<ClaimsClaimReadData>) => queryOptions<ClaimsClaimReadResponse, ClaimsClaimReadError, ClaimsClaimReadResponse, ReturnType<typeof claimsClaimReadQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {

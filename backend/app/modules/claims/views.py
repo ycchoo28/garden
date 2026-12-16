@@ -13,6 +13,7 @@ from app.core.approvals import Approver, DecisionView, RunState, RunView
 from app.core.users import CurrentPerson
 from app.modules.claims.models import Claim, Line
 from app.modules.claims.rules import ClaimStatus, status_of
+from app.shared.next_steps import Step
 
 
 @dataclass(frozen=True)
@@ -98,6 +99,7 @@ class ClaimDetail:
     can_submit: bool
     can_withdraw: bool
     can_decide: bool
+    next_steps: tuple[Step, ...] = ()
 
 
 @dataclass(frozen=True)
