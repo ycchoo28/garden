@@ -38,16 +38,36 @@ from tests.shared.transcript import StepFailed
 
 # A full id names a version, such as claude-haiku-5-5; `sonnet` and `-latest` move.
 _MODEL_ID = re.compile(r"^claude-(?:[a-z]+-)*\d[\w.-]*$")
-_TOKEN_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
-_RESULT_KEYS = ("inputTokens", "cacheCreationInputTokens", "cacheReadInputTokens", "outputTokens")
 
 
 def _object(value: object) -> dict[str, object]:
     return cast(dict[str, object], value) if isinstance(value, dict) else {}
 
 
-def _count(usage: dict[str, object], keys: tuple[str, ...]) -> int:
-    return sum(value for key in keys if isinstance(value := usage.get(key), int))
+def _int(value: object) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+
+
+def _message_usage(usage: dict[str, object]) -> TokenUsage:
+    reasoning = _int(_object(usage.get("output_tokens_details")).get("thinking_tokens"))
+    output = max(0, _int(usage.get("output_tokens")) - reasoning)
+    return TokenUsage(
+        input=_int(usage.get("input_tokens")) + _int(usage.get("cache_creation_input_tokens")),
+        cached=_int(usage.get("cache_read_input_tokens")),
+        output=output,
+        reasoning=reasoning,
+    )
+
+
+def _result_usage(usage: dict[str, object]) -> TokenUsage:
+    reasoning = _int(usage.get("thinkingTokens"))
+    output = max(0, _int(usage.get("outputTokens")) - reasoning)
+    return TokenUsage(
+        input=_int(usage.get("inputTokens")) + _int(usage.get("cacheCreationInputTokens")),
+        cached=_int(usage.get("cacheReadInputTokens")),
+        output=output,
+        reasoning=reasoning,
+    )
 
 
 class ClaudeEvents:
@@ -55,7 +75,7 @@ class ClaudeEvents:
 
     def __init__(self) -> None:
         # Tokens already reported, by model message, since each content block repeats them.
-        self._messages: dict[str, int] = {}
+        self._messages: dict[str, TokenUsage] = {}
 
     def __call__(self, line: str) -> list[HarnessEvent]:
         try:
@@ -100,22 +120,23 @@ class ClaudeEvents:
             block = _object(block_value)
             if block.get("type") == "tool_use":
                 events.append(ToolCall(str(block.get("name")), block.get("input")))
-        total = _count(_object(message.get("usage")), (*_TOKEN_KEYS, "output_tokens"))
+        usage = _message_usage(_object(message.get("usage")))
         identity = str(message.get("id"))
-        if total > self._messages.get(identity, 0):
-            events.append(TokenUsage(total - self._messages.get(identity, 0)))
-            self._messages[identity] = total
+        previous = self._messages.get(identity, TokenUsage())
+        if usage.total > previous.total:
+            events.append(usage - previous)
+            self._messages[identity] = usage
         return events
 
     def _result(self, event: dict[str, object]) -> list[HarnessEvent]:
         events: list[HarnessEvent] = []
         by_model = _object(event.get("modelUsage"))
-        total = sum(_count(_object(usage), _RESULT_KEYS) for usage in by_model.values())
-        reported = sum(self._messages.values())
-        if total and total != reported:
-            events.append(TokenUsage(total - reported))
+        total = sum((_result_usage(_object(usage)) for usage in by_model.values()), TokenUsage())
+        reported = sum(self._messages.values(), TokenUsage())
+        if total.total and total != reported:
+            events.append(total - reported)
         cost = event.get("total_cost_usd")
-        if isinstance(cost, (int, float)) and total:
+        if isinstance(cost, (int, float)) and total.total:
             events.append(Cost(float(cost)))
         text = str(event.get("result") or "")
         if event.get("is_error") is True or event.get("subtype") != "success":

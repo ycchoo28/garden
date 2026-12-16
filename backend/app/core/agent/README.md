@@ -2,15 +2,15 @@
 
 ## What it owns
 
-- The approval and management of CLI logins from the browser: a person starts a login in a terminal, approves it in the browser, and can list and sign out their own logins.
+- The approval, creation and management of Agent logins from the browser: a person starts a CLI login in a terminal or creates an Agent login in the browser for a hosted agent, and can list and sign out their own logins.
   The login's records and token exchange are owned by `users` (see [users](../users/README.md)).
-- The confirmation gate (ADR 0012): a critical action called with a CLI login runs only after the person approves that exact request in the browser.
+- The confirmation gate (ADR 0012): a critical action called with an Agent login runs only after the person confirms that exact request in the browser.
   Its one table is `confirmation`.
-- The model gateway (ADR 0024): an OpenAI-compatible API for CLI logins, which forwards each chat call to the configured upstream model.
+- The model gateway (ADR 0024): an OpenAI-compatible API for Agent logins, which forwards each chat call to the configured upstream model.
   The gateway answers only for models on its allowlist and counts each person's usage.
   Its usage rows are in `usage`.
 - The installer's files: the manifest and the public downloads (`garden.pyz`, the dsh bundles, the dsh config and the installers), from the folder `GARDEN_AGENT_DOWNLOADS_DIR`.
-- Limits per person: a requests-per-minute limit per CLI login and a tokens-per-day allowance per person, reset at midnight UTC.
+- Limits per person: a requests-per-minute limit per Agent login and a tokens-per-day allowance per person, reset at midnight UTC.
 - Schema: `agent`, tables `confirmation` and `usage`.
   Prompts and completions are never stored.
 
@@ -23,10 +23,10 @@ Import from `app.core.agent` only: `router`, `ROLES`, `PERMISSIONS`, `confirm_ag
   Only the names in `PUBLIC_DOWNLOADS` are served, and a name that is not one of them answers 404.
 - `GET /api/agent/cli/authorize` (no sign-in): starts a CLI login and redirects the browser to the identity provider.
 - `POST /api/agent/cli/approvals` (no sign-in): finishes a CLI login with the code and the PKCE verifier, and answers the token once.
-- `GET /api/agent/my-logins` (`agent.logins.view`): the caller's CLI logins, newest first.
+- `GET /api/agent/my-logins` (`agent.logins.view`): the caller's Agent logins, newest first.
 - `POST /api/agent/my-logins` (`agent.logins.create`, browser only): creates an Agent login for a hosted agent and answers its token once.
-- `POST /api/agent/my-logins/{login_id}/sign-out` (`agent.logins.revoke`, browser only): revokes one of the caller's CLI logins.
-- `DELETE /api/agent/cli/token` (`users.self`, CLI login only): ends the CLI login this call was made with. `garden logout` calls it.
+- `POST /api/agent/my-logins/{login_id}/sign-out` (`agent.logins.revoke`, browser only): revokes one of the caller's Agent logins.
+- `DELETE /api/agent/cli/token` (`users.self`, Agent login only): ends the Agent login this call was made with. `garden logout` calls it.
 - `GET /api/agent/my-confirmations/{confirmation_id}` (`users.self`): one confirmation and its status.
   The CLI polls it after a 428, and only the person who asked may read it.
 - `POST /api/agent/my-confirmations/{confirmation_id}/decision` (`agent.confirmations.decide`, browser only): approves or rejects a pending confirmation.
@@ -37,8 +37,8 @@ Import from `app.core.agent` only: `router`, `ROLES`, `PERMISSIONS`, `confirm_ag
 
 Critical routes declare a `ConfirmAction` parameter with `confirm_agent_action(...)` and await it first in the handler.
 FastAPI has by then checked the sign-in, the permission and the request, so an invalid request answers 401, 403 or 422 and asks for no approval.
-Today these are the file delete, the claim withdrawal, the budget month close and the batch undo.
-A critical route answers 428 "Confirmation Required" to a CLI login until the person approves that exact call.
+Today these are the file delete, the claim withdrawal, the budget month close, the batch undo and the document erase (`knowledge.document.erase`, which is also person-only).
+A critical route answers 428 "Confirmation Required" to an Agent login until the person confirms that exact call.
 The 428 names the confirmation id and a URL to open, which is `{public_url}/agent/confirmations/{id}` in the web app.
 
 ## Key decisions
@@ -47,9 +47,9 @@ The 428 names the confirmation id and a URL to open, which is `{public_url}/agen
   Browser requests are not checked.
 - The first agent attempt without a confirmation id creates a pending row and answers 428 with its id.
   The person approves it in the browser, and the agent retries with the `X-Garden-Confirmation` header.
-- A confirmation is bound to the person, the CLI login, the operation, the method, the target and a digest of the body, and it works once.
+- A confirmation is bound to the person, the Agent login, the operation, the method, the target and a digest of the body, and it works once.
   It expires after ten minutes.
-- A CLI login never holds `agent.confirmations.decide` or `agent.logins.revoke`, so an agent cannot approve its own request or sign out its person's logins.
+- An Agent login never holds `agent.confirmations.decide`, `agent.logins.create` or `agent.logins.revoke`, so an agent cannot confirm its own request, create a new login or sign out its person's logins.
 - The person reads a summary of the request before deciding, cut at 2000 characters.
 - The approval of a CLI login redirects only to a loopback callback (`127.0.0.1`), so the code never leaves the person's machine.
   The check lives in `users`.

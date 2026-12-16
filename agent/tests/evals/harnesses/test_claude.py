@@ -72,6 +72,7 @@ def test_a_recorded_turn_is_graded_and_recorded(
     assert (trial["harness"], trial["harness_version"]) == ("claude", "1.2.3")
     assert (trial["model"], trial["effort"]) == ("claude-haiku-5-5", "medium")
     assert (trial["tool_calls"], trial["tokens"], trial["mcp_verified"]) == (1, 270, True)
+    assert trial["token_usage"] == {"input": 220, "cached": 10, "output": 40, "reasoning": 0}
     assert cast(float, trial["cost_usd"]) > 0
     assert trial["findings"] == []
 
@@ -85,6 +86,7 @@ def test_usage_that_is_not_reported_stays_unknown(
 
     assert trials[0]["outcome"] == "passed"
     assert trials[0]["tokens"] is None
+    assert trials[0]["token_usage"] is None
     assert trials[0]["cost_usd"] is None
 
 
@@ -134,6 +136,7 @@ def test_a_malformed_stream_is_an_infrastructure_error(
 
     assert trials[0]["outcome"] == "infrastructure_error"
     assert trials[0]["tokens"] is None
+    assert trials[0]["token_usage"] is None
 
 
 @pytest.mark.parametrize(

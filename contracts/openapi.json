@@ -4182,7 +4182,7 @@
           "claims"
         ],
         "x-agent": {
-          "confirm": false,
+          "confirm": true,
           "save": true,
           "tool": false
         },
@@ -4909,7 +4909,7 @@
           "knowledge"
         ],
         "x-agent": {
-          "confirm": false,
+          "confirm": true,
           "save": true,
           "tool": false
         },

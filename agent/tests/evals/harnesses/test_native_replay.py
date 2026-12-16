@@ -199,6 +199,7 @@ def test_a_recorded_turn_is_graded_and_recorded(
     assert trial["outcome"] == outcome
     assert (trial["harness"], trial["model"]) == (case.name, case.model)
     assert (trial["tool_calls"], trial["tokens"]) == (1, case.tokens)
+    assert trial["token_usage"] == {"input": 120, "cached": 80, "output": 30, "reasoning": 10}
     assert trial["mcp_verified"] is case.lists_servers
     assert trial["findings"] == []
 
@@ -262,6 +263,7 @@ def test_a_malformed_stream_is_an_infrastructure_error(
 
     assert trials[0]["outcome"] == "infrastructure_error"
     assert trials[0]["tokens"] is None
+    assert trials[0]["token_usage"] is None
 
 
 @each

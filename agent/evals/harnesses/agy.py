@@ -69,12 +69,19 @@ def _object(value: object) -> dict[str, object]:
     return cast(dict[str, object], value) if isinstance(value, dict) else {}
 
 
-def _tokens(usage: object) -> int:
+def _int(value: object) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+
+
+def _tokens(usage: object) -> TokenUsage:
     counts = _object(usage)
-    return sum(
-        value
-        for key in ("input_tokens", "cache_read_tokens", "output_tokens")
-        if isinstance(value := counts.get(key), int)
+    reasoning = _int(counts.get("thinking_tokens"))
+    output = max(0, _int(counts.get("output_tokens")) - reasoning)
+    return TokenUsage(
+        input=_int(counts.get("input_tokens")),
+        cached=_int(counts.get("cache_read_tokens")),
+        output=output,
+        reasoning=reasoning,
     )
 
 
@@ -96,7 +103,7 @@ class AgyEvents:
 
     def __init__(self) -> None:
         self._called: set[object] = set()
-        self._counted = 0
+        self._counted = TokenUsage()
         self._answer_step: object = None
         self._answer = ""
 
@@ -122,9 +129,9 @@ class AgyEvents:
             self._answer = (self._answer if index == self._answer_step else "") + str(text)
             self._answer_step = index
         used = _tokens(step.get("usage"))
-        if used:
-            self._counted += used
-            events.append(TokenUsage(used))
+        if used.total:
+            self._counted = self._counted + used
+            events.append(used)
         return events
 
     def _tool(self, index: object, name: str, step: dict[str, object]) -> list[HarnessEvent]:
@@ -147,8 +154,8 @@ class AgyEvents:
     def _result(self, result: dict[str, object]) -> list[HarnessEvent]:
         events: list[HarnessEvent] = []
         total = _tokens(result.get("usage"))
-        if total > self._counted:
-            events.append(TokenUsage(total - self._counted))
+        if total.total and total != self._counted:
+            events.append(total - self._counted)
             self._counted = total
         if result.get("status") == "SUCCESS":
             events.append(FinalAnswer((self._answer or str(result.get("response") or "")).strip()))

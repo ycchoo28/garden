@@ -1,4 +1,6 @@
-# Architecture rules have an explicit enforcement tier
+# 0027. Architecture rules have an explicit enforcement tier
+
+Status: Accepted, 2026-11-10.
 
 ADR 0026 defines ownership; discovered package boundaries and declared reporting reads now make its mechanically decidable parts executable.
 Prefer construction, then static checks, behavior tests, review and finally prose, with one primary enforcement mechanism per rule.

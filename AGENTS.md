@@ -35,8 +35,8 @@ Read it before you change anything, then read the folder you work in.
   This does not permit imports from foreign private models/repositories or writes to foreign records.
 - Keep SQL in repositories, enforce backend authorization and preserve authoritative business semantics.
   Cross-domain writes use domain-owned operations with transaction handling and audit.
-- Existing Variance service calls remain valid.
-  The refactor spec tracks implementation and verification of the ownership changes.
+- Variance uses a scoped reporting repository; service-based reads remain valid when appropriate.
+  The ownership changes in the refactor record are implemented and merged.
 - Read [ADR 0026](docs/adr/0026-business-ownership-and-reporting-reads.md) and the reporting-read section of [code patterns](docs/code-patterns.md#reporting-reads) for the full policy.
 
 ## Rules that the checks enforce

@@ -12,7 +12,7 @@ See the [design and OpenObserve views](../../docs/agent-evals.md) for the runner
 - `reporting/`: trial records, artifacts and telemetry export.
 - `catalogue/`: the task registry and catalogue.
 - `harnesses/`: one adapter per agent harness.
-- `tasks/<area>/`: the tasks, with the shared claim task type in [`tasks/__init__.py`](tasks/__init__.py).
+- `tasks/<area>/`: the tasks, with the shared task type and `task_*.py` auto-discovery in [`tasks/__init__.py`](tasks/__init__.py).
 
 The tests of this code are in [`tests/evals/`](../tests/evals), in matching folders.
 No other module sits at the top of `evals/`.
@@ -70,8 +70,8 @@ Each task supplies a unique id, prompt, asking person, expected confirmation (`a
 Optional fields set tool-call, time or token budgets, disable web tools, or mark a task as requiring embeddings.
 Choose an asking person whose permissions match the real user workflow the task is meant to measure.
 
-Claim tasks are defined in [`tasks/__init__.py`](tasks/__init__.py) and auto-discovered `tasks/<area>/task_*.py` modules.
-Knowledge tasks are defined in [`tasks/knowledge/knowledge_answers.py`](tasks/knowledge/knowledge_answers.py), set `requires_embedding` and judge criteria, and are added to that module's `TASKS` dictionary.
+Tasks in any area can be defined in auto-discovered `tasks/<area>/task_*.py` modules (including claim tasks and [`tasks/knowledge/task_next_steps.py`](tasks/knowledge/task_next_steps.py)), alongside the base task in [`tasks/__init__.py`](tasks/__init__.py).
+Knowledge Q&A tasks are defined in [`tasks/knowledge/knowledge_answers.py`](tasks/knowledge/knowledge_answers.py), set `requires_embedding` and judge criteria, and are added to that module's `TASKS` dictionary.
 The [`catalogue/registry.py`](catalogue/registry.py) module combines the registered tasks and supplies their ids to the CLI.
 
 Prompt and harness standards (enforced by [`test_eval_standards.py`](../tests/evals/test_eval_standards.py)):

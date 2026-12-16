@@ -46,21 +46,28 @@ LEGACY_UPLOADS: frozenset[str] = frozenset()
 LEGACY_UNVERSIONED: frozenset[str] = frozenset()
 
 # Rule 14: operations whose verb ends a stage, overwrites, changes many records or sends, and that
-# are not yet confirm=True.
+# are not yet confirm=True. None today.
 CONFIRM_EXEMPT: dict[str, str] = {
     "agent.confirmation.decide": "It is the person's own answer to a confirmation.",
+    "claims.claim.submit": (
+        "Preparatory workflow action: hands a draft claim to a reviewer without approving or "
+        "paying it, and the claimant can still withdraw it before a decision."
+    ),
+    "knowledge.batch.submit": (
+        "Preparatory workflow action: asks another person to approve a prepared batch without "
+        "applying it live, and the batch can still be cancelled before approval."
+    ),
+    "knowledge.batch.reject": (
+        "Reversible workflow action: declines a pending approval request without changing live "
+        "documents; a new batch can be submitted later."
+    ),
+    "knowledge.batch.cancel": (
+        "Reversible workflow action: cancels an open, unapplied batch and withdraws any pending "
+        "approval request without changing live documents."
+    ),
 }
-LEGACY_CONFIRM: frozenset[str] = frozenset(
-    {
-        "claims.claim.decide",
-        "claims.claim.submit",
-        "knowledge.batch.approve",
-        "knowledge.batch.cancel",
-        "knowledge.batch.reject",
-        "knowledge.batch.submit",
-    }
-)
-LEGACY_CONFIRM_COUNT = 6
+LEGACY_CONFIRM: frozenset[str] = frozenset()
+LEGACY_CONFIRM_COUNT = 0
 
 # Rule 13: problems raised without a literal code. None today.
 LEGACY_PROBLEM_SCHEMA_WITHOUT_CODE = False

@@ -1,6 +1,7 @@
 # 0022. Agent login permissions
 
 Status: Accepted, 2026-11-04.
+Extended by [ADR 0028](0028-hosted-mcp-endpoint.md), which adds browser-created Agent logins with optional expiry alongside CLI logins.
 
 ## Context
 

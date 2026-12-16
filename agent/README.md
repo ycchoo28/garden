@@ -46,7 +46,7 @@ Inside `agent/`, `uv run pytest tests` runs the tests on their own.
 - `garden login`, `garden whoami`, `garden logout`: sign in through the browser, check the login, and end this device's login.
 - `garden tools`: list the tools this person may use. `--json` gives the raw list.
 - `garden mcp`: the MCP server over stdio.
-- `garden skills install --to <folder>`: copies the skills for agents that read them.
+- `garden skills install [--to <folder>]`: copies the skills into `~/.garden/skills` by default, or into the given folder, for agents that read them.
 - `garden dsh [args]`: runs dsh with the portal's model and the `garden` MCP server.
 - `garden dsh-config`: writes dsh's model patch from the portal's default model, then stops.
 - `garden dsh-launcher --to <path> --garden <path>`: writes the `dsh` launcher. The installers run it once.
@@ -60,6 +60,8 @@ Inside `agent/`, `uv run pytest tests` runs the tests on their own.
 - `garden mcp` declares `listChanged` and sends `notifications/tools/list_changed` when the tool list differs from the one it gave out.
   The hosted endpoint keeps no session, so it declares no such thing.
   Whether a client reads the list again is up to the client.
+- When a critical tool call waits for confirmation, `garden mcp` sends the confirmation link as a log notification while waiting and also appends call notices after the tool result so clients that ignore log notifications (such as dsh) still show it.
+- Portal problem errors carry a stable `code` (ADR 0032 rule 13), shown beside the title in terminal output (`error: <title> [<code>]`) and included in CLI JSON and MCP tool errors.
 
 ## Downloads and text encoding
 
@@ -81,11 +83,12 @@ Inside `agent/`, `uv run pytest tests` runs the tests on their own.
 ## The model
 
 - The model is the portal's.
-  dsh calls `/api/agent/model/v1` with the person's CLI login, and the portal calls the upstream model with its own key.
+  dsh calls `/api/agent/model/v1` with the person's Agent login, and the portal calls the upstream model with its own key.
   No laptop gets the upstream key or address.
 - `GET /api/agent/model/v1/models` returns the models the gateway forwards, and a top-level `default` that names the one dsh uses.
   `default` is null when no model is allowed.
 - The patch names one provider, `garden-portal`, whose `baseURL` is `<portal>/api/agent/model/v1`.
+  It also sets `toolCallTimeoutMs: 660000` (11 minutes) on the `mcp-garden` server row (and adds it when rendering older templates), so dsh does not cancel a critical tool call waiting for confirmation after its 60-second default.
 - Each `garden dsh` start refreshes the patch from the portal.
   When the portal cannot be reached, the last patch stays and a warning says so.
   A refusal from the portal stops dsh and asks the person to run `garden login`.

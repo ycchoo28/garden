@@ -51,6 +51,7 @@ class HarnessRun:
     cost_usd: float | None = None
     # True when the harness listed its MCP servers and they were exactly the allowed ones.
     mcp_verified: bool = False
+    token_usage: TokenUsage | None = None
 
 
 def _is_garden_tool(name: str) -> bool:
@@ -75,7 +76,7 @@ class _Collector:
         self.budget_tool_calls = budget_tool_calls
         self.budget_tokens = budget_tokens
         self.tool_calls = 0
-        self.tokens: int | None = None
+        self.token_usage: TokenUsage | None = None
         self.final_answer = ""
         self.answered = False
         self.findings: list[dict[str, object]] = []
@@ -97,8 +98,10 @@ class _Collector:
                 case ToolCall():
                     self._add_tool_call(event)
                 case TokenUsage():
-                    self.tokens = (self.tokens or 0) + event.tokens
-                    if self.tokens >= self.budget_tokens:
+                    self.token_usage = (
+                        event if self.token_usage is None else self.token_usage + event
+                    )
+                    if self.token_usage.budgeted >= self.budget_tokens:
                         self.budget_exceeded = "tokens"
                 case Cost():
                     self.cost_usd = (self.cost_usd or 0) + event.usd
@@ -260,7 +263,7 @@ def run_harness(
         final_answer=str(redact(collector.final_answer, launch.secrets)),
         exit_code=int(process.returncode),
         tool_calls=collector.tool_calls,
-        tokens=collector.tokens,
+        tokens=None if collector.token_usage is None else collector.token_usage.total,
         duration_seconds=round(time.monotonic() - started, 3),
         findings=cast(list[dict[str, object]], redact(collector.findings, launch.secrets)),
         budget_exceeded=collector.budget_exceeded,
@@ -279,4 +282,5 @@ def run_harness(
         stream=str(redact("".join(stdout_lines), launch.secrets)),
         cost_usd=collector.cost_usd,
         mcp_verified=collector.mcp_verified,
+        token_usage=collector.token_usage,
     )

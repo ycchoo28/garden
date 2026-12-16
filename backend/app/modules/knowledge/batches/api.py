@@ -24,6 +24,7 @@ from app.modules.knowledge.schemas import (
 )
 from app.shared.operations import op
 
+APPROVE_OPERATION = "knowledge.batch.approve"
 UNDO_OPERATION = "knowledge.batch.undo"
 ERASE_OPERATION = "knowledge.document.erase"
 
@@ -155,10 +156,10 @@ async def submit_batch(
     "/batches/{batch_id}/approve",
     response_model=BatchOut,
     **op(
-        "knowledge.batch.approve",
+        APPROVE_OPERATION,
         "Approve a batch waiting for approval, which applies it live. Only a person may do this.",
         tool=False,
-        confirm=False,
+        confirm=True,
         collections=BATCH_STEP_LISTS,
     ),
 )
@@ -166,8 +167,10 @@ async def approve_batch(
     batch_id: uuid.UUID,
     body: KnowledgeReasonIn,
     person: Annotated[CurrentPerson, require("knowledge.batch.decide")],
+    confirm: Annotated[ConfirmAction, confirm_agent_action(APPROVE_OPERATION)],
     service: Annotated[BatchesService, Depends(get_batches_service)],
 ) -> BatchOut:
+    await confirm()
     return await service.approve_batch(person, batch_id, body.reason)
 
 

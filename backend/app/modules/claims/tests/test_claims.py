@@ -1,5 +1,6 @@
 """Claims, through the API: drafting, submission, decisions, threshold, scope and agent limits."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
@@ -377,6 +378,48 @@ async def test_an_agent_withdraw_waits_for_the_persons_confirmation(
     assert withdrawn.status_code == 200, withdrawn.text
     assert withdrawn.json()["claim"]["status"] == "withdrawn"
     _ = app.dependency_overrides.pop(current_person, None)
+
+
+@pytest.mark.asyncio
+async def test_an_agent_decision_waits_for_the_persons_confirmation(
+    client: AsyncClient, identity: FakeIdentity, app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await sign_in(client, identity, MARCUS)
+    claim = await add_line(client, await new_claim(client))
+    assert (await submit(client, claim)).status_code == 200
+    claim = await reload(client, claim)
+    claim_id = claim["claim"]["id"]
+    body = {"expected_version": claim["claim"]["version"], "decision": "approve", "reason": None}
+
+    await sign_in(client, identity, PRIYA)
+    monkeypatch.setattr(
+        app.state,
+        "permissions",
+        [
+            replace(p, agent_allowed=True) if p.name == "claims.decide" else p
+            for p in app.state.permissions
+        ],
+    )
+    act_as_agent(app)
+    challenged = await client.post(f"/api/claims/{claim_id}/decision", json=body)
+    assert challenged.status_code == 428, challenged.text
+    confirmation_id = challenged.json()["confirmation_id"]
+
+    act_as_browser(app)
+    approved = await client.post(
+        f"/api/agent/my-confirmations/{confirmation_id}/decision", json={"decision": "approve"}
+    )
+    assert approved.status_code == 200, approved.text
+
+    act_as_agent(app)
+    decided = await client.post(
+        f"/api/claims/{claim_id}/decision",
+        json=body,
+        headers={CONFIRMATION_HEADER: confirmation_id},
+    )
+    assert decided.status_code == 200, decided.text
+    assert decided.json()["claim"]["status"] == "approved"
+    act_as_browser(app)
 
 
 @pytest.mark.asyncio

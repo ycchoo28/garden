@@ -45,6 +45,7 @@ The terms are grouped by area, and the last section lists the words to avoid.
 - **Scaffold**: the template that `just new-module` uses to add a business module.
 - **Public route**: a route that needs no permission, listed in the architecture tests, such as the health check and the sign-in redirects.
 - **Problem document**: an RFC 9457 error response with the media type `application/problem+json`.
+  Every problem carries a stable snake_case `code` member (ADR 0032).
 - **Audit event**: one saved change, with who made it, whether an agent made it, the operation, the target and a summary.
 - **Confirmation**: a person's approval for one critical action taken by an agent.
   It is bound to that person, that Agent login, that operation and a digest of the request, works once and lasts ten minutes.
@@ -55,7 +56,9 @@ The terms are grouped by area, and the last section lists the words to avoid.
 - **Replace**: a correction that writes a new version of a business record with a reason, and keeps the old one.
 - **Void**: a correction that marks a business record as not counting, with a reason, and keeps its rows.
 - **Ledger lock**: a Postgres advisory lock that keeps two writers from racing.
-  The budgets module takes `budgets.lines` for budget line writes and `budgets.months` for month closes.
+  The budgets module takes `budgets.lines` for budget line writes and `budgets.months` exclusively for month closes, and claim line changes take `budgets.months` shared through the closed-months port.
+- **Next steps**: the server-computed `next_steps` list returned on records with a lifecycle and on the operations that move them (ADR 0033).
+  It is filtered by the caller's permissions, marks person-only steps for an Agent login, and is advice rather than a permit.
 - **Model gateway**: the OpenAI-compatible endpoint under `/api/agent/model/v1`, which forwards to a configured upstream and counts usage.
   It is off until an upstream is set, and it forwards only the models on its allowlist.
 - **Model usage**: the counts the model gateway keeps for each request, which are the time, the model, the status and the token numbers, and never the prompt or the reply.
@@ -130,6 +133,7 @@ The terms are grouped by area, and the last section lists the words to avoid.
   It closes the spans the batch opened, reopens the spans it closed, and restores the access rules in force before it.
   It is refused when a later batch has changed the same collection.
 - **Erase**: the person-only removal of a document from every batch, from search and from file storage, with a reason.
+  It is also a critical operation (`confirm=True`), though no Agent login holds its permission.
 - **Risk trigger**: a flag on a batch with a large removal or a change to access rules.
   A risk trigger flags the batch for review and does not block its approval.
 - **Preview search**: a search of one prepared batch before it is applied.
@@ -142,12 +146,14 @@ The terms are grouped by area, and the last section lists the words to avoid.
 ## Evals
 
 - **Eval**: a test of whether a real agent, with a real model, finishes a task with garden's tools.
-- **Task**: one thing an eval asks the agent to do, kept as data in git, with its prompt, its person, its expected confirmation and its graders.
+- **Task**: one thing an eval asks the agent to do, kept as data in git, with its prompt, its person, its `setup` and `during` fixtures, its expected confirmation and its graders.
+- **Harness**: an agent command line run by the eval runner behind one interface (ADR 0034): `dsh` (the default), `claude`, `codex`, `agy` or `opencode`.
+- **Trial clock**: the movable clock (`GARDEN_EVAL_CLOCK`, development only) that lets eval fixtures set or advance request time while keeping database defaults and background jobs on real time (ADR 0036).
 - **Suite**: whether a task is a `capability` task, which the agent may still fail, or a `regression` task, which it should always pass.
 - **Trial**: one attempt at one task by one model, in its own cloned database and sealed workspace.
 - **Eval run**: one execution of `just agent-eval`, made of many trials.
 - **Grader**: a check that decides whether a trial passed.
-  A state grader reads the result through the API, a trajectory grader checks what the agent did, and a judge grader asks a model to grade a knowledge answer.
+  A state grader reads the result through the API, a trajectory grader checks what the agent did, and a judge grader asks a model to grade a natural-language answer.
 - **Reference solution**: a script that drives the tools without a model to prove a task's graders.
   A perfect script must pass and a wrong script must fail.
 - **pass^k**: a task passes for a model only when all of its k repeats pass.
