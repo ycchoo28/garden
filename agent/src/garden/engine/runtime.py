@@ -17,11 +17,11 @@ import threading
 import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext, suppress
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
-from typing import Any
-from urllib.parse import quote
+from typing import Any, Literal
+from urllib.parse import quote, urlsplit
 
 from garden.auth import load_session
 from garden.engine.client import CONTRACT_HEADER, PortalClient, Response, UploadFile
@@ -55,6 +55,15 @@ DEFAULT_WAIT_SECONDS = 600.0
 # Tells the person something the command is waiting for, such as the link to approve an action.
 Notify = Callable[[str], None]
 ContractCache = dict[str, tuple[dict[str, Any], str]]
+
+
+@dataclass(frozen=True)
+class ApprovalDecision:
+    state: Literal["ran", "pending"]
+    confirmation_id: str
+    operation: str
+    result: Any = None
+    expires_at: str | None = None
 
 
 class Engine:
@@ -146,6 +155,7 @@ class Engine:
         notify: Notify | None = None,
         cancel_event: threading.Event | None = None,
         out: str | None = None,
+        wait_for_approval: bool = True,
     ) -> Any:
         """Run one tool. A reply that is a file is saved on this computer, at `out` or in the
         working folder, and described in its place. A hosted engine never writes to disk."""
@@ -165,8 +175,6 @@ class Engine:
             raise GardenError(
                 title="Missing body", detail="This call needs a body.", fix="Pass body."
             )
-        # The files are read once, before the first request, so a retry after an approval sends the
-        # same bytes again without reading the disk a second time.
         form = _form_parts(
             target.form_fields,
             arguments,
@@ -184,20 +192,20 @@ class Engine:
         try:
             return send()
         except ConfirmationRequired as needed:
-            return self._await_approval(needed, send, notify, cancel_event)
+            if not wait_for_approval:
+                raise
+            return self._await_approval(needed, notify, cancel_event)
 
     def _await_approval(
         self,
         needed: ConfirmationRequired,
-        send: Callable[[dict[str, str] | None], Any],
         notify: Notify | None,
         cancel_event: threading.Event | None,
     ) -> Any:
-        """Wait for the person's answer to the confirmation, then run the action if they approved.
+        """Wait for the person's answer to the confirmation and return the stored action's result.
 
-        The retry is the same request plus the confirmation's id, and the portal spends the approval
-        on it, so the action runs once. A rejection or an expiry ends the call without the action
-        running (ADR 0012).
+        Approving in the browser runs the stored request in the portal (ADR 0037). A rejection,
+        expiry or failed action raises a GardenError.
         """
         if notify is not None:
             notify(
@@ -211,9 +219,11 @@ class Engine:
             _stop_if_cancelled(cancel_event)
             reply = as_object(self._send("GET", status_path).body)
             status = as_text(reply.get("status"))
-            if status == "approved":
-                _stop_if_cancelled(cancel_event)
-                return send({CONFIRMATION_HEADER: needed.confirmation_id})
+            result = reply.get("result")
+            if is_object(result):
+                if result.get("success"):
+                    return result.get("body")
+                raise _failed_action_error(result)
             if status == "rejected":
                 raise GardenError(
                     title="The person rejected this action",
@@ -236,6 +246,66 @@ class Engine:
                 cancel_event.wait(self._poll_seconds)
             else:
                 self._sleep(self._poll_seconds)
+
+    def wait_for_decision(
+        self,
+        approve_url: str,
+        *,
+        seconds: float,
+        pause: Callable[[float], None],
+        on_waiting: Callable[[dict[str, Any]], None] | None = None,
+    ) -> ApprovalDecision:
+        """Poll a confirmation by its approval URL up to `seconds`, returning its stored result
+        or `pending` when the wait bound is reached first (ADR 0037)."""
+        confirmation_id = _confirmation_id_from_url(approve_url)
+        status_path = f"/api/agent/my-confirmations/{_path_segment(confirmation_id)}"
+        wait_until = self._clock() + seconds
+        while True:
+            reply = as_object(self._send("GET", status_path).body)
+            status = as_text(reply.get("status"))
+            operation = as_text(reply.get("operation"))
+            expires_at = as_text(reply.get("expires_at"))
+            result = reply.get("result")
+            if is_object(result):
+                if result.get("success"):
+                    return ApprovalDecision(
+                        state="ran",
+                        confirmation_id=confirmation_id,
+                        operation=operation,
+                        result=result.get("body"),
+                        expires_at=expires_at or None,
+                    )
+                raise _failed_action_error(result)
+            if status == "rejected":
+                raise GardenError(
+                    title="The person rejected this action",
+                    detail="It did not run.",
+                    fix="Do not try it again unless the person asks for it.",
+                )
+            if status == "expired":
+                raise GardenError(
+                    title="The approval expired",
+                    detail="Nobody approved the action in time, so it did not run.",
+                    fix="Run the action again to ask for a new approval.",
+                )
+            now = self._clock()
+            deadline = _deadline(expires_at, now)
+            if now >= deadline:
+                raise GardenError(
+                    title="The approval expired",
+                    detail="Nobody approved the action in time, so it did not run.",
+                    fix="Run the action again to ask for a new approval.",
+                )
+            if now >= wait_until:
+                return ApprovalDecision(
+                    state="pending",
+                    confirmation_id=confirmation_id,
+                    operation=operation,
+                    expires_at=expires_at or None,
+                )
+            if on_waiting is not None:
+                on_waiting(reply)
+            pause(min(self._poll_seconds, max(0.0, wait_until - now)))
 
     def _contract(self) -> dict[str, Any]:
         if self._openapi is None:
@@ -541,3 +611,52 @@ def _deadline(expires_at: str, now: float) -> float:
         return expiry.timestamp() + WAIT_GRACE_SECONDS
     except ValueError:
         return now + DEFAULT_WAIT_SECONDS
+
+
+def _confirmation_id_from_url(approve_url: str) -> str:
+    """Extract the confirmation id from an approval URL of the form .../agent/confirmations/<id>."""
+    parsed = urlsplit(approve_url.strip())
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise GardenError(
+            title="Invalid approval link",
+            detail=f"Expected a confirmation URL, got {approve_url!r}.",
+            fix="Pass the approve_url exactly as returned by the tool.",
+        )
+    prefix = "/agent/confirmations/"
+    path = parsed.path.rstrip("/")
+    if not path.startswith(prefix):
+        raise GardenError(
+            title="Invalid approval link",
+            detail=(
+                "Expected a confirmation URL ending in /agent/confirmations/<id>, "
+                f"got {approve_url!r}."
+            ),
+            fix="Pass the approve_url exactly as returned by the tool.",
+        )
+    confirmation_id = path[len(prefix) :]
+    if not confirmation_id or "/" in confirmation_id:
+        raise GardenError(
+            title="Invalid approval link",
+            detail=f"Missing confirmation id in {approve_url!r}.",
+            fix="Pass the approve_url exactly as returned by the tool.",
+        )
+    return confirmation_id
+
+
+def _failed_action_error(result: dict[str, Any]) -> GardenError:
+    status = result.get("http_status")
+    body = result.get("body")
+    title = "The approved action failed"
+    detail = ""
+    if is_object(body):
+        if isinstance(body.get("title"), str) and body["title"]:
+            title = body["title"]
+        if isinstance(body.get("detail"), str):
+            detail = body["detail"]
+    elif isinstance(body, str):
+        detail = body
+    return GardenError(
+        title=title,
+        detail=detail or f"The portal returned HTTP {status}.",
+        status=status if isinstance(status, int) else None,
+    )

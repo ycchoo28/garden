@@ -8,6 +8,7 @@ import hashlib
 import json
 import re
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
@@ -54,6 +55,15 @@ class FakePortal:
     uploads: list[Upload] = field(default_factory=lambda: list[Upload]())
     name: str = "Marcus Lee"
     confirmations: dict[str, str] = field(default_factory=lambda: dict[str, str]())
+    confirmation_actions: dict[str, Callable[[], tuple[int, Any]]] = field(
+        default_factory=lambda: dict[str, Callable[[], tuple[int, Any]]]()
+    )
+    confirmation_results: dict[str, dict[str, Any]] = field(
+        default_factory=lambda: dict[str, dict[str, Any]]()
+    )
+    confirmation_meta: dict[str, dict[str, Any]] = field(
+        default_factory=lambda: dict[str, dict[str, Any]]()
+    )
     retries: list[str] = field(default_factory=lambda: list[str]())
     deleted: list[str] = field(default_factory=lambda: list[str]())
     authorizations: dict[str, tuple[str, str]] = field(
@@ -118,6 +128,17 @@ class FakePortal:
             self._server.server_close()
 
     def decide(self, confirmation_id: str, status: str) -> None:
+        if status == "approved":
+            action = self.confirmation_actions.pop(confirmation_id, None)
+            if action is not None:
+                http_status, body = action()
+                self.confirmation_results[confirmation_id] = {
+                    "success": 200 <= http_status < 300,
+                    "http_status": http_status,
+                    "body": body,
+                }
+                self.confirmations[confirmation_id] = "used"
+                return
         self.confirmations[confirmation_id] = status
 
     def answer(self, confirmation_id: str) -> str:
@@ -128,8 +149,8 @@ class FakePortal:
             seen = self.polls.get(confirmation_id, 0)
             self.polls[confirmation_id] = seen + 1
             if seen >= self.polls_before_decision:
-                self.confirmations[confirmation_id] = self.auto_decision
-                status = self.auto_decision
+                self.decide(confirmation_id, self.auto_decision)
+                status = self.confirmations[confirmation_id]
         return status
 
     def contract(self) -> dict[str, Any]:
@@ -317,6 +338,20 @@ class _Handler(BaseHTTPRequestHandler):
         if not self._bearer_ok():
             self._problem(401, "Unauthorized")
             return
+        if parts.path.startswith("/api/agent/my-confirmations/"):
+            confirmation_id = parts.path.rsplit("/", 1)[1]
+            status = self.fake.answer(confirmation_id)
+            meta = self.fake.confirmation_meta.get(confirmation_id, {})
+            payload: dict[str, Any] = {
+                "id": confirmation_id,
+                "operation": meta.get("operation", "files.file.delete"),
+                "status": status,
+                "expires_at": meta.get("expires_at", ""),
+            }
+            if confirmation_id in self.fake.confirmation_results:
+                payload["result"] = self.fake.confirmation_results[confirmation_id]
+            self._send(200, payload)
+            return
         if self._extra_route("GET", parts.path):
             return
         if parts.path == "/api/agent/model/v1/models":
@@ -339,11 +374,6 @@ class _Handler(BaseHTTPRequestHandler):
                     "permissions": sorted(self.fake.permissions),
                 },
             )
-            return
-        if parts.path.startswith("/api/agent/my-confirmations/"):
-            confirmation_id = parts.path.rsplit("/", 1)[1]
-            status = self.fake.answer(confirmation_id)
-            self._send(200, {"id": confirmation_id, "status": status})
             return
         if parts.path.startswith("/api/files/"):
             sha = parts.path.rsplit("/", 1)[1]
@@ -487,14 +517,23 @@ class _Handler(BaseHTTPRequestHandler):
         if "files.delete" not in self.fake.permissions:
             self._problem(403, "Forbidden")
             return
-        if not self._confirmed():
+        sha = path.rsplit("/", 1)[1]
+        if not self._confirmed(
+            operation="files.file.delete",
+            action=lambda: (self.fake.deleted.append(sha) or 204, None),
+        ):
             return
-        self.fake.deleted.append(path.rsplit("/", 1)[1])
+        self.fake.deleted.append(sha)
         self._send(204)
 
-    def _confirmed(self) -> bool:
-        """The gate for a critical action. Without an approved confirmation it answers the problem
-        (428, or 403 for a retry that is not approved) and returns False, as the portal does."""
+    def _confirmed(
+        self,
+        *,
+        operation: str = "files.file.delete",
+        action: Callable[[], tuple[int, Any]] | None = None,
+    ) -> bool:
+        """The gate for a critical action. Without an approved confirmation it answers 428 and
+        stores the action to run on approval (ADR 0037)."""
         presented = self.headers.get(CONFIRMATION_HEADER)
         if presented is None:
             confirmation_id = f"conf-{len(self.fake.confirmations) + 1}"
@@ -502,6 +541,12 @@ class _Handler(BaseHTTPRequestHandler):
             expires_at = datetime.now(UTC) + timedelta(seconds=self.fake.expires_in_seconds)
             if self.fake.naive_confirmation_expiry:
                 expires_at = expires_at.replace(tzinfo=None)
+            self.fake.confirmation_meta[confirmation_id] = {
+                "operation": operation,
+                "expires_at": expires_at.isoformat(),
+            }
+            if action is not None:
+                self.fake.confirmation_actions[confirmation_id] = action
             self._problem(
                 428,
                 "Confirmation Required",

@@ -1012,6 +1012,17 @@
       },
       "ConfirmationOut": {
         "properties": {
+          "executed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executed At"
+          },
           "expires_at": {
             "title": "Expires At",
             "type": "string"
@@ -1028,6 +1039,16 @@
           "operation": {
             "title": "Operation",
             "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationResultOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "status": {
             "title": "Status",
@@ -1059,6 +1080,27 @@
           "expires_at"
         ],
         "title": "ConfirmationOut",
+        "type": "object"
+      },
+      "ConfirmationResultOut": {
+        "properties": {
+          "body": {
+            "title": "Body"
+          },
+          "http_status": {
+            "title": "Http Status",
+            "type": "integer"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "http_status"
+        ],
+        "title": "ConfirmationResultOut",
         "type": "object"
       },
       "CreateClaimIn": {

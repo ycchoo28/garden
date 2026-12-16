@@ -111,6 +111,18 @@ class UserRepository:
         ).first()
         return None if row is None else (row[0], row[1])
 
+    async def cli_login_with_person_by_id(
+        self, cli_login_id: uuid.UUID
+    ) -> tuple[CliLogin, Person] | None:
+        row = (
+            await self._session.execute(
+                select(CliLogin, Person)
+                .join(Person, Person.id == CliLogin.person_id)
+                .where(CliLogin.id == cli_login_id)
+            )
+        ).first()
+        return None if row is None else (row[0], row[1])
+
     async def cli_logins_of(self, person_id: uuid.UUID) -> Sequence[CliLogin]:
         return (
             await self._session.scalars(

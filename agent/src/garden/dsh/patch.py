@@ -35,6 +35,9 @@ DEFAULT_GARDEN_ARGS = ("mcp",)
 # for the person's approval (the confirmation's ten minutes plus the engine's grace), so this is
 # eleven minutes. dsh's own default is 60 seconds, which cancels the call while the person decides.
 TOOL_CALL_TIMEOUT_MS = 660_000
+# How long `agent_confirmation_wait` polls in one call when launched by dsh (seconds).
+APPROVAL_WAIT_SECONDS = 620
+APPROVAL_WAIT_ENV = "GARDEN_APPROVAL_WAIT_SECONDS"
 # A model id as the portal writes it, such as `deepseek-v4-flash` or `vendor/model:free`. Anything
 # else is refused before it reaches the patch.
 MODEL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/:+-]{0,199}$")
@@ -90,10 +93,14 @@ def render_patch(
     arguments = ", ".join(json.dumps(argument) for argument in garden_args)
     text = text.replace("{{GARDEN_ARGS}}", arguments)
     text = _with_tool_call_timeout(text)
+    env_entries: list[str] = [
+        f"          {APPROVAL_WAIT_ENV}: {json.dumps(str(APPROVAL_WAIT_SECONDS))}"
+    ]
     if "GARDEN_SECRET_STORE" in os.environ:
         store = os.environ["GARDEN_SECRET_STORE"]
-        env_block = f"\n        env:\n          GARDEN_SECRET_STORE: {json.dumps(store)}"
-        text = text.replace(f"args: [{arguments}]", f"args: [{arguments}]{env_block}")
+        env_entries.append(f"          GARDEN_SECRET_STORE: {json.dumps(store)}")
+    env_block = "\n        env:\n" + "\n".join(env_entries)
+    text = text.replace(f"args: [{arguments}]", f"args: [{arguments}]{env_block}")
     return text
 
 

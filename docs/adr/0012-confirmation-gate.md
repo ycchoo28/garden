@@ -1,6 +1,6 @@
 # 0012. Confirmation gate
 
-Status: Accepted, 2026-11-03.
+Status: Accepted, 2026-11-03. Amended by [ADR 0037](0037-stored-request-approval-and-confirmation-wait.md).
 
 ## Context
 

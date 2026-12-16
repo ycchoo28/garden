@@ -249,13 +249,24 @@ export const zCollectionOut = z.object({
 });
 
 /**
+ * ConfirmationResultOut
+ */
+export const zConfirmationResultOut = z.object({
+    body: z.unknown().optional(),
+    http_status: z.int(),
+    success: z.boolean()
+});
+
+/**
  * ConfirmationOut
  */
 export const zConfirmationOut = z.object({
+    executed_at: z.string().nullish(),
     expires_at: z.string(),
     id: z.uuid(),
     method: z.string(),
     operation: z.string(),
+    result: zConfirmationResultOut.nullish(),
     status: z.string(),
     summary: z.string().nullable(),
     target: z.string()

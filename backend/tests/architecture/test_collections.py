@@ -57,8 +57,13 @@ LEGACY_COUNT = 79
 # Bodies the contract cannot describe, so no rule can see a list inside them.
 _REDIRECT = "Answers with a redirect to the sign-in page, not a JSON body."
 _REPORT = "A stored record whose keys differ by outcome. Its lists are not declared yet."
+_REPLAY_BODY = (
+    "Holds the replayed critical operation's response body, whose schema varies by operation."
+)
 UNTYPED: dict[Place, str] = {
     ("agent.cli_approval.start", "$"): _REDIRECT,
+    ("agent.confirmation.decide", "$.result.body"): _REPLAY_BODY,
+    ("agent.confirmation.read", "$.result.body"): _REPLAY_BODY,
     ("agent.model.chat_completion", "$"): "Passes the model provider's body or stream through.",
     ("files.file.read", "$"): "Answers with the bytes of the file.",
     ("users.session.finish", "$"): _REDIRECT,

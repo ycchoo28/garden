@@ -6,7 +6,6 @@ import asyncio
 import base64
 import hashlib
 import json
-import re
 import secrets
 import socket
 from collections.abc import AsyncGenerator, AsyncIterator, Iterator, Mapping
@@ -407,8 +406,7 @@ async def test_critical_mcp_calls_stream_confirmation_and_disconnect_cancels(
         )
         sha256 = json.loads(uploaded.json()["result"]["content"][0]["text"])["sha256"]
 
-        async with mcp.stream(
-            "POST",
+        first = await mcp.post(
             ENDPOINT,
             headers=bearer(token),
             json={
@@ -420,22 +418,40 @@ async def test_critical_mcp_calls_stream_confirmation_and_disconnect_cancels(
                     "arguments": {"sha256": sha256},
                 },
             },
+        )
+        assert first.status_code == 200
+        first_body = json.loads(first.json()["result"]["content"][0]["text"])
+        assert first_body["confirmation_required"] is True
+        confirmation_id = first_body["confirmation_id"]
+        approve_url = first_body["approve_url"]
+
+        async with mcp.stream(
+            "POST",
+            ENDPOINT,
+            headers=bearer(token),
+            json={
+                "jsonrpc": "2.0",
+                "id": 20,
+                "method": "tools/call",
+                "params": {
+                    "name": "agent_confirmation_wait",
+                    "arguments": {"approve_url": approve_url},
+                    "_meta": {"progressToken": 1},
+                },
+            },
         ) as response:
             assert response.status_code == 200
             lines = response.aiter_lines().__aiter__()
             events = await _read_sse_messages(lines, 1)
-            assert events[0]["method"] == "notifications/message"
-            confirmation_id = re.search(
-                r"/agent/confirmations/([0-9a-f-]{36})", events[0]["params"]["data"]
-            )
-            assert confirmation_id is not None
+            assert events[0]["method"] == "notifications/progress"
+            assert confirmation_id in events[0]["params"]["message"]
             decided = await client.post(
-                f"/api/agent/my-confirmations/{confirmation_id.group(1)}/decision",
+                f"/api/agent/my-confirmations/{confirmation_id}/decision",
                 json={"decision": "approve"},
             )
             assert decided.status_code == 200, decided.text
             result = await _read_sse_messages(lines, 1)
-            assert result[0]["id"] == 2
+            assert result[0]["id"] == 20
             assert result[0]["result"]["isError"] is False, result[0]
 
         uploaded_again = await mcp.post(
@@ -458,8 +474,7 @@ async def test_critical_mcp_calls_stream_confirmation_and_disconnect_cancels(
             },
         )
         disconnect_sha = json.loads(uploaded_again.json()["result"]["content"][0]["text"])["sha256"]
-        async with mcp.stream(
-            "POST",
+        second = await mcp.post(
             ENDPOINT,
             headers=bearer(token),
             json={
@@ -471,40 +486,43 @@ async def test_critical_mcp_calls_stream_confirmation_and_disconnect_cancels(
                     "arguments": {"sha256": disconnect_sha},
                 },
             },
+        )
+        assert second.status_code == 200
+        second_body = json.loads(second.json()["result"]["content"][0]["text"])
+        confirmation_id = second_body["confirmation_id"]
+        approve_url = second_body["approve_url"]
+        async with mcp.stream(
+            "POST",
+            ENDPOINT,
+            headers=bearer(token),
+            json={
+                "jsonrpc": "2.0",
+                "id": 40,
+                "method": "tools/call",
+                "params": {
+                    "name": "agent_confirmation_wait",
+                    "arguments": {"approve_url": approve_url},
+                    "_meta": {"progressToken": 2},
+                },
+            },
         ) as response:
             assert response.status_code == 200
             lines = response.aiter_lines().__aiter__()
             messages = await _read_sse_messages(lines, 1)
-            match = re.search(
-                r"/agent/confirmations/([0-9a-f-]{36})", messages[0]["params"]["data"]
-            )
-            assert match is not None
-            confirmation_id = match.group(1)
+            assert messages[0]["method"] == "notifications/progress"
 
+        # Disconnecting the wait does not cancel the confirmation itself (ADR 0037).
         decided = await client.post(
             f"/api/agent/my-confirmations/{confirmation_id}/decision",
             json={"decision": "approve"},
         )
         assert decided.status_code == 200, decided.text
+        assert decided.json()["status"] == "used"
         confirmation = await client.get(
             f"/api/agent/my-confirmations/{confirmation_id}", headers=bearer(token)
         )
-        assert confirmation.json()["status"] == "approved"
-        await asyncio.sleep(1.2)
-        still_exists = await mcp.post(
-            ENDPOINT,
-            headers=bearer(token),
-            json={
-                "jsonrpc": "2.0",
-                "id": 5,
-                "method": "tools/call",
-                "params": {
-                    "name": "files_file_read",
-                    "arguments": {"sha256": disconnect_sha},
-                },
-            },
-        )
-        assert still_exists.json()["result"]["isError"] is False
+        assert confirmation.status_code == 200
+        assert confirmation.json()["status"] == "used"
 
 
 @pytest.mark.asyncio
@@ -548,8 +566,7 @@ async def test_rejected_and_expired_confirmations_do_not_run_hosted_actions(
             return json.loads(result.json()["result"]["content"][0]["text"])["sha256"]
 
         async def delete(sha256: str, decision: str | None) -> dict[str, Any]:
-            async with mcp.stream(
-                "POST",
+            asked = await mcp.post(
                 ENDPOINT,
                 headers=bearer(token),
                 json={
@@ -561,17 +578,32 @@ async def test_rejected_and_expired_confirmations_do_not_run_hosted_actions(
                         "arguments": {"sha256": sha256},
                     },
                 },
+            )
+            assert asked.status_code == 200
+            asked_body = json.loads(asked.json()["result"]["content"][0]["text"])
+            confirmation_id = asked_body["confirmation_id"]
+            approve_url = asked_body["approve_url"]
+            async with mcp.stream(
+                "POST",
+                ENDPOINT,
+                headers=bearer(token),
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 20,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "agent_confirmation_wait",
+                        "arguments": {"approve_url": approve_url},
+                        "_meta": {"progressToken": 1},
+                    },
+                },
             ) as response:
                 assert response.status_code == 200
                 lines = response.aiter_lines().__aiter__()
-                notification = (await _read_sse_messages(lines, 1))[0]
-                match = re.search(
-                    r"/agent/confirmations/([0-9a-f-]{36})", notification["params"]["data"]
-                )
-                assert match is not None
+                _ = await _read_sse_messages(lines, 1)
                 if decision is not None:
                     decided = await client.post(
-                        f"/api/agent/my-confirmations/{match.group(1)}/decision",
+                        f"/api/agent/my-confirmations/{confirmation_id}/decision",
                         json={"decision": decision},
                     )
                     assert decided.status_code == 200, decided.text
@@ -751,18 +783,32 @@ async def test_confirmation_waits_are_capped_per_login_and_in_total(
             uploads.append(json.loads(uploaded.json()["result"]["content"][0]["text"])["sha256"])
         first_sha, second_sha = uploads
 
+        first_asked = await mcp.post(
+            ENDPOINT,
+            headers=bearer(first),
+            json=_call(2, "files_file_delete", {"sha256": first_sha}),
+        )
+        first_url = json.loads(first_asked.json()["result"]["content"][0]["text"])["approve_url"]
+        second_asked = await mcp.post(
+            ENDPOINT,
+            headers=bearer(second),
+            json=_call(4, "files_file_delete", {"sha256": second_sha}),
+        )
+        second_url = json.loads(second_asked.json()["result"]["content"][0]["text"])["approve_url"]
+        await _until_pending(2)
+
         waiting_first = asyncio.create_task(
             mcp.post(
                 ENDPOINT,
                 headers=bearer(first),
-                json=_call(2, "files_file_delete", {"sha256": first_sha}),
+                json=_call(20, "agent_confirmation_wait", {"approve_url": first_url}),
             )
         )
-        await _until_pending(1)
+        await asyncio.sleep(0.1)
         same_login = await mcp.post(
             ENDPOINT,
             headers=bearer(first),
-            json=_call(3, "files_file_delete", {"sha256": "ef" * 32}),
+            json=_call(3, "agent_confirmation_wait", {"approve_url": first_url}),
         )
         assert "too many confirmations" in same_login.json()["error"]["message"].lower()
 
@@ -770,14 +816,14 @@ async def test_confirmation_waits_are_capped_per_login_and_in_total(
             mcp.post(
                 ENDPOINT,
                 headers=bearer(second),
-                json=_call(4, "files_file_delete", {"sha256": second_sha}),
+                json=_call(40, "agent_confirmation_wait", {"approve_url": second_url}),
             )
         )
-        await _until_pending(2)
+        await asyncio.sleep(0.1)
         over_total = await mcp.post(
             ENDPOINT,
             headers=bearer(third),
-            json=_call(5, "files_file_delete", {"sha256": "34" * 32}),
+            json=_call(5, "agent_confirmation_wait", {"approve_url": first_url}),
         )
         assert "too many confirmations" in over_total.json()["error"]["message"].lower()
         assert len(await _pending_confirmation_ids()) == 2
@@ -791,8 +837,8 @@ async def test_confirmation_waits_are_capped_per_login_and_in_total(
         for waiting in (waiting_first, waiting_second):
             completed = await asyncio.wait_for(waiting, timeout=10)
             assert completed.status_code == 200, completed.text
-            reply = _last_sse_message(completed)
-            assert reply["id"] in {2, 4}
+            reply = completed.json()
+            assert reply["id"] in {20, 40}
             assert reply["result"]["isError"] is False, reply
         assert len(await _pending_confirmation_ids()) == 0
 

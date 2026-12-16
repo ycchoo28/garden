@@ -14,6 +14,21 @@ from datetime import datetime
 VIA_WEB = "web"
 VIA_AGENT = "agent"
 
+# ASGI scope key carrying a claimed confirmation during in-process replay (ADR 0037).
+CONFIRMED_REQUEST_KEY = "garden.confirmed_request"
+
+
+@dataclass(frozen=True)
+class ConfirmedRequest:
+    confirmation_id: uuid.UUID
+    person_id: uuid.UUID
+    cli_login_id: uuid.UUID | None
+    device: str | None
+    login_fingerprint: str
+    operation: str
+    digest: str
+    decided_at: datetime
+
 
 @dataclass(frozen=True)
 class RequestLogin:

@@ -12,14 +12,20 @@ from fastapi import Depends, Request, params
 
 from app.core.agent.service import ConfirmationService, get_confirmation_service
 from app.core.users import CurrentPerson, current_person
-from app.shared.request_login import VIA_AGENT, current_request_login
+from app.shared.request_login import (
+    CONFIRMED_REQUEST_KEY,
+    VIA_AGENT,
+    ConfirmedRequest,
+    current_request_login,
+)
 
 CONFIRMATION_HEADER = "X-Garden-Confirmation"
 ConfirmAction = Callable[[], Awaitable[None]]
 
 
 def confirm_agent_action(operation: str) -> params.Depends:
-    """Route dependency. An agent must send an approved confirmation id with the same request.
+    """Route dependency. An agent's critical call waits for browser approval, which runs the stored
+    request in-process (ADR 0037).
 
     Declare it as a handler parameter of type `ConfirmAction` and await it before anything else.
     """
@@ -33,23 +39,28 @@ def confirm_agent_action(operation: str) -> params.Depends:
             login = current_request_login.get()
             if login is None or login.via != VIA_AGENT:
                 return
-            approved = await service.require_approval(
+            query = request.url.query
+            target = f"{request.url.path}?{query}" if query else request.url.path
+            raw_confirmed = request.scope.get(CONFIRMED_REQUEST_KEY)
+            confirmed = raw_confirmed if isinstance(raw_confirmed, ConfirmedRequest) else None
+            await service.require_approval(
                 person_id=person.id,
                 login=login,
                 operation=operation,
                 method=request.method,
-                target=request.url.path,
+                target=target,
                 body=await request.body(),
-                confirmation_id=request.headers.get(CONFIRMATION_HEADER),
+                confirmed=confirmed,
             )
-            # The audit row for the change names the approval that let it run.
-            _ = current_request_login.set(
-                replace(
-                    login,
-                    confirmation_id=str(approved.id),
-                    confirmed_at=approved.decided_at,
+            if confirmed is not None and login.confirmation_id is None:
+                # The audit row for the change names the approval that let it run.
+                _ = current_request_login.set(
+                    replace(
+                        login,
+                        confirmation_id=str(confirmed.confirmation_id),
+                        confirmed_at=confirmed.decided_at,
+                    )
                 )
-            )
 
         return confirm
 
