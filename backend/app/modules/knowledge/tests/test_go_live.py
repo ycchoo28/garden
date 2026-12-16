@@ -17,7 +17,6 @@ from httpx import AsyncClient
 from sqlalchemy import update
 
 from app.config import get_settings
-from app.core.agent import CONFIRMATION_HEADER
 from app.core.users import CurrentPerson, current_person
 from app.core.users.access import SESSION_COOKIE
 from app.core.users.service import UserService, get_user_service
@@ -38,7 +37,7 @@ from app.modules.knowledge.tests.test_api import (
 from app.shared.db import session_factory
 from app.shared.request_login import VIA_AGENT, RequestLogin, current_request_login
 from tests.fakes import FakeEmbedder, FakeIdentity, MovableClock
-from tests.support import sign_in
+from tests.support import bearer, cli_sign_in, sign_in
 
 EVERYONE: dict[str, object] = {"role": "employee", "all_departments": True}
 RETENTION_V1 = b"# Retention\n\nRetention policy keeps records for seven years."
@@ -416,24 +415,20 @@ async def test_an_agent_approval_waits_for_the_persons_confirmation(
             for p in app.state.permissions
         ],
     )
+    token = await cli_sign_in(client, identity, DEV_ADMIN)
+    await sign_in(client, identity, DEV_ADMIN)
     body = {"reason": "Looks good."}
-    act_as_agent(app)
-    challenged = await client.post(f"/api/knowledge/batches/{batch_id}/approve", json=body)
+    challenged = await client.post(
+        f"/api/knowledge/batches/{batch_id}/approve", json=body, headers=bearer(token)
+    )
     assert challenged.status_code == 428, challenged.text
     confirmation_id = challenged.json()["confirmation_id"]
 
-    act_as_browser(app)
     confirmed = await client.post(
         f"/api/agent/my-confirmations/{confirmation_id}/decision", json={"decision": "approve"}
     )
     assert confirmed.status_code == 200, confirmed.text
-
-    act_as_agent(app)
-    approved = await client.post(
-        f"/api/knowledge/batches/{batch_id}/approve",
-        json=body,
-        headers={CONFIRMATION_HEADER: confirmation_id},
-    )
-    assert approved.status_code == 200, approved.text
-    assert approved.json()["state"] == "applied"
-    act_as_browser(app)
+    payload = confirmed.json()
+    assert payload["status"] == "used"
+    assert payload["result"]["http_status"] == 200
+    assert payload["result"]["body"]["state"] == "applied"

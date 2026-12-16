@@ -8,7 +8,6 @@ import pytest
 from fastapi import Depends, FastAPI, Request
 from httpx import AsyncClient
 
-from app.core.agent import CONFIRMATION_HEADER
 from app.core.users import CurrentPerson, current_person
 from app.core.users.access import SESSION_COOKIE
 from app.core.users.service import UserService, get_user_service
@@ -17,7 +16,7 @@ from app.shared.clock import get_clock
 from app.shared.request_login import VIA_AGENT, RequestLogin, current_request_login
 from tests.fakes import FakeIdentity
 from tests.paging import assert_pages_through
-from tests.support import sign_in
+from tests.support import bearer, cli_sign_in, sign_in
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
 MARCUS = "marcus.lee@fernhill.example"  # design employee
@@ -358,26 +357,22 @@ async def test_an_agent_withdraw_waits_for_the_persons_confirmation(
     claim_id = claim["claim"]["id"]
     body = {"expected_version": claim["claim"]["version"]}
 
-    act_as_agent(app)
-    challenged = await client.post(f"/api/claims/{claim_id}/withdraw", json=body)
+    token = await cli_sign_in(client, identity, MARCUS)
+    await sign_in(client, identity, MARCUS)
+    challenged = await client.post(
+        f"/api/claims/{claim_id}/withdraw", json=body, headers=bearer(token)
+    )
     assert challenged.status_code == 428, challenged.text
     confirmation_id = challenged.json()["confirmation_id"]
 
-    act_as_browser(app)
     approved = await client.post(
         f"/api/agent/my-confirmations/{confirmation_id}/decision", json={"decision": "approve"}
     )
     assert approved.status_code == 200, approved.text
-
-    act_as_agent(app)
-    withdrawn = await client.post(
-        f"/api/claims/{claim_id}/withdraw",
-        json=body,
-        headers={CONFIRMATION_HEADER: confirmation_id},
-    )
-    assert withdrawn.status_code == 200, withdrawn.text
-    assert withdrawn.json()["claim"]["status"] == "withdrawn"
-    _ = app.dependency_overrides.pop(current_person, None)
+    payload = approved.json()
+    assert payload["status"] == "used"
+    assert payload["result"]["http_status"] == 200
+    assert payload["result"]["body"]["claim"]["status"] == "withdrawn"
 
 
 @pytest.mark.asyncio
@@ -391,6 +386,7 @@ async def test_an_agent_decision_waits_for_the_persons_confirmation(
     claim_id = claim["claim"]["id"]
     body = {"expected_version": claim["claim"]["version"], "decision": "approve", "reason": None}
 
+    token = await cli_sign_in(client, identity, PRIYA)
     await sign_in(client, identity, PRIYA)
     monkeypatch.setattr(
         app.state,
@@ -400,26 +396,20 @@ async def test_an_agent_decision_waits_for_the_persons_confirmation(
             for p in app.state.permissions
         ],
     )
-    act_as_agent(app)
-    challenged = await client.post(f"/api/claims/{claim_id}/decision", json=body)
+    challenged = await client.post(
+        f"/api/claims/{claim_id}/decision", json=body, headers=bearer(token)
+    )
     assert challenged.status_code == 428, challenged.text
     confirmation_id = challenged.json()["confirmation_id"]
 
-    act_as_browser(app)
     approved = await client.post(
         f"/api/agent/my-confirmations/{confirmation_id}/decision", json={"decision": "approve"}
     )
     assert approved.status_code == 200, approved.text
-
-    act_as_agent(app)
-    decided = await client.post(
-        f"/api/claims/{claim_id}/decision",
-        json=body,
-        headers={CONFIRMATION_HEADER: confirmation_id},
-    )
-    assert decided.status_code == 200, decided.text
-    assert decided.json()["claim"]["status"] == "approved"
-    act_as_browser(app)
+    payload = approved.json()
+    assert payload["status"] == "used"
+    assert payload["result"]["http_status"] == 200
+    assert payload["result"]["body"]["claim"]["status"] == "approved"
 
 
 @pytest.mark.asyncio
