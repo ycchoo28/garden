@@ -87,5 +87,5 @@ A feature has more routes than its screens need on their own: a staged result, i
 Screens get thinner, because they call the same routes and show the server's values and messages.
 The rules apply to new and changed routes, and existing gaps close when a module is next changed.
 [docs/code-patterns.md](../code-patterns.md#routes-agents-can-use) lists the rules as a review checklist.
-Architecture tests can later enforce the rules a test can see, such as a JSON read for each export, the staged pattern for uploads, a version on each update and the wider confirm list.
-Until then, review holds the rules.
+Architecture tests in `backend/tests/architecture/test_agent_rules.py` (run in `just quick`) enforce the rules a test can see: JSON reads for exports, stored or staged uploads, versions on updates, `confirm=True` on critical verbs and a literal `code` on every problem.
+Review holds the remaining rules that static tests cannot verify.

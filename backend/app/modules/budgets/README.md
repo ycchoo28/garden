@@ -56,5 +56,5 @@ Run state precedence matches Approvals `state_of`: cancellation, then any reject
 An absent Budget remains `null`, including its Variance; a Budget with no spend has actual `0.00`, and actual-only rows have `null` Budget and Variance.
 The query preserves Decimal amounts, current Budget versions, nonvoided Claim lines and `(department code, month, category)` ordering.
 
-When any consumed columns or meanings change, run `budgets/tests/test_budget_lines.py` and the Claims lifecycle tests in `claims/tests/test_claims.py`, plus the backend architecture/import checks.
+When any consumed columns or meanings change, run `budgets/tests/test_budget_lines.py`, `budgets/tests/test_variance_service.py` and the Claims lifecycle tests in `claims/tests/test_claims.py`, plus the backend architecture/import checks.
 Claims mutations and Approval decisions remain with their owners.

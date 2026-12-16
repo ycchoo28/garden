@@ -12,11 +12,11 @@
 - `collections/` lists and creates collections, holds their access rules, and reports the module health. Tables: `collection` and `collection_rule`.
 - `batches/` opens a batch, takes its files, prepares it in the background, asks for approval, approves, rejects, cancels and undoes it. It also erases one document from every batch of a collection, from search and from file storage. Tables: `import_batch`, `batch_file`, `chunk` and `chunk_range`.
   Its files are `lifecycle.py` (the state machine), `steps.py` (the next steps each state offers, ADR 0033), `publish.py` (the pure rules for the staged digest, the documents a batch closes and the risk triggers), `ingest.py` (prepares one batch) and `jobs.py` (runs it through Procrastinate).
-  Erase lives here because it deletes only batch files.
+  Erase lives here because it deletes only batch files; `knowledge.document.erase` is person-only (`agent_allowed=False`) and marked `confirm=True` (ADR 0032 rule 14).
 - `search/` runs hybrid search and preview search, and reads the search log. Tables: `search_log`.
   Its files are `search.py` (shapes candidates into results) and `rrf.py` (reciprocal rank fusion).
 - `reading/` holds the pure helpers that turn an uploaded file into searchable text: `parsing.py`, `chunking.py` and `text.py`, plus `embedding.py` for the `Embedder` port and the llama.cpp adapter.
-  Tests use `tests/fakes.py` for the embedder.
+  Tests use `backend/tests/fakes.py` for the embedder.
 - At the module root: `models.py`, `schemas.py`, `rules.py`, `permissions.py`, `flows.py` and `api.py`.
   `rules.py` holds the access-rule helpers that need no database, and both collections and batches use them.
   `api.py` mounts the three feature routers with endpoints (`collections`, `batches`, `search`) under `/api/knowledge`.
@@ -40,6 +40,6 @@ Import from `app.modules.knowledge` only: `router`, `ROLES` and `PERMISSIONS`, a
 
 - Access rules are enforced in the SQL that reads chunks, so a rule that matches nothing fails closed. See [0010](../../../../docs/adr/0010-deny-by-default.md).
 - Vectors live in pgvector and embeddings come from a local model. See [0020](../../../../docs/adr/0020-pgvector-and-local-embeddings.md).
-- Preview search fuses vector, keyword and identifier rankings with reciprocal rank fusion. See [0021](../../../../docs/adr/0021-hybrid-search-with-rrf.md).
+- Search and preview search fuse vector, keyword and identifier rankings with reciprocal rank fusion. See [0021](../../../../docs/adr/0021-hybrid-search-with-rrf.md).
 - A batch goes live only through the approvals core, bound to the staged digest, and undo restores the validity spans. See [0025](../../../../docs/adr/0025-batch-approval-and-undo.md).
 - Preview search lives in `search/`, not `batches/`. It needs only one fact from batches, that the batch is prepared, and its ranking SQL already reads `collection_rule`, so putting it in batches would add a second cross-table reader.

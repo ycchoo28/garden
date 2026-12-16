@@ -110,7 +110,7 @@ async def test_each_operation_in_the_claims_chain_offers_the_next_step(
             "arguments": {"claim_id": claim_id},
             "label": "Decide the claim",
             "reason": "The claim is waiting for approval, and you may decide it.",
-            "critical": False,
+            "critical": True,
             "person_only": False,
             "needs": [],
         }

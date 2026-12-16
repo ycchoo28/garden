@@ -15,7 +15,7 @@ Each command below is the operation id as words, and the MCP tool name is the sa
 
 ## Find things
 
-- Department ids: `garden users departments --json` (`users.department.list`).
+- Department ids: `garden users department list --json` (`users.department.list`).
   Budgets and claims use these ids, not names.
 - Categories: `garden budgets category list --json` (`budgets.category.list`).
 - Lines for one month: `garden budgets line list --month <YYYY-MM> --json` (`budgets.line.list`).
@@ -62,6 +62,7 @@ The kind is:
 
 ## Permissions
 
+- `budgets.category.read`: every employee, including agents (`budgets.category.list`).
 - `budgets.view`: every manager, and finance and admin (`budgets.line.list`, `budgets.line.history`, `budgets.variance.read`).
 - `budgets.manage`: finance and admin (`budgets.line.create`, `budgets.line.replace`).
   Agents may hold it.

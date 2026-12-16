@@ -39,4 +39,4 @@ Claims remains the sole writer for its claim and line tables.
 - Approval flows are data in the approvals core, and the claim asks it for a run (see ADR 0016).
 - Nobody approves their own claim, and nobody decides two steps of one run (see ADR 0017).
 - Certify, submit, approve and reject are person-only, and withdraw is the one agent-allowed action that waits for a person's confirmation.
-- Closed months are checked through the `ClosedMonths` port, which asks the budgets module. A line dated in a closed month cannot be added, voided or submitted.
+- Closed months are checked through the `ClosedMonths` port, which asks the budgets module and takes the `budgets.months` advisory lock shared in the claim's transaction. A line dated in a closed month cannot be added, voided or submitted.

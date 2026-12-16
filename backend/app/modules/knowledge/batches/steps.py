@@ -39,7 +39,7 @@ APPROVE = StepRule(
     permission="knowledge.batch.decide",
     label="Decide the batch",
     reason="The batch is waiting for approval, and you may decide it.",
-    critical=False,
+    critical=True,
 )
 
 # Every rule, so a test can check each against the contract.

@@ -34,8 +34,16 @@ test('finance closes a month in budgets and it is recorded', async ({ page }) =>
   await page.getByLabel('Why close it?').fill('Claims for the month are approved');
   await page.getByRole('button', { name: 'Close month' }).click();
 
+  // The server offers checking the variance report right after the month closes (ADR 0033).
+  const offer = page.getByRole('dialog', { name: 'Check the variance report' });
+  await expect(offer).toBeVisible();
+  await offer.getByRole('button', { name: 'Later' }).click();
+  await expect(offer).toBeHidden();
+
   await expect(page.getByRole('status')).toContainText(`Closed ${month}.`);
   await expect(page.getByText('Claims for the month are approved')).toBeVisible();
+  const nextStep = page.getByRole('region', { name: 'Next step' });
+  await expect(nextStep.getByRole('button', { name: 'Check the variance report' })).toBeVisible();
 });
 
 test('a manager cannot close a month', async ({ page }) => {

@@ -1,6 +1,7 @@
 # 0009. Problem JSON errors
 
 Status: Accepted, 2026-11-03.
+Refined by [ADR 0032](0032-agents-can-do-everything-the-screens-do.md) (rule 13): every problem document carries a stable snake_case `code` member, enforced on every `ProblemError` raise.
 
 ## Context
 

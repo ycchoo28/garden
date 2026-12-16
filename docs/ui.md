@@ -61,4 +61,4 @@ The knowledge batch page is the first to use them.
 ## Checks
 
 `just frontend-check` runs the type check, the lint with boundaries rules, the unit tests and the colour check.
-`just e2e` starts the API and the web app, signs a seeded person in through the fake identity provider, and checks the shell.
+`just e2e` starts the API, worker, embedder and web app against a fresh `garden_e2e` database and runs the Playwright browser tests across the portal.

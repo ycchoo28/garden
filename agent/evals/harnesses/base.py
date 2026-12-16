@@ -31,9 +31,46 @@ class ToolCall:
 
 @dataclass(frozen=True)
 class TokenUsage:
-    """Tokens one model step used, to add to the trial's total."""
+    """Tokens one model step used, split into input, cached, output and reasoning."""
 
-    tokens: int
+    input: int = 0
+    cached: int = 0
+    output: int = 0
+    reasoning: int = 0
+
+    @property
+    def budgeted(self) -> int:
+        """Non-cached tokens counted against the trial's token budget."""
+        return self.input + self.output + self.reasoning
+
+    @property
+    def total(self) -> int:
+        """All tokens used, including cached input."""
+        return self.input + self.cached + self.output + self.reasoning
+
+    def __add__(self, other: TokenUsage) -> TokenUsage:
+        return TokenUsage(
+            input=self.input + other.input,
+            cached=self.cached + other.cached,
+            output=self.output + other.output,
+            reasoning=self.reasoning + other.reasoning,
+        )
+
+    def __sub__(self, other: TokenUsage) -> TokenUsage:
+        return TokenUsage(
+            input=self.input - other.input,
+            cached=self.cached - other.cached,
+            output=self.output - other.output,
+            reasoning=self.reasoning - other.reasoning,
+        )
+
+    def to_dict(self) -> dict[str, int]:
+        return {
+            "input": self.input,
+            "cached": self.cached,
+            "output": self.output,
+            "reasoning": self.reasoning,
+        }
 
 
 @dataclass(frozen=True)

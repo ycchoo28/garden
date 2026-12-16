@@ -310,3 +310,92 @@ def test_upstream_key_is_removed_from_harness_environment_and_output(tmp_path: P
     assert result.stderr == "[REDACTED]\n"
     assert marker.read_text(encoding="utf-8") == "False"
     assert key not in repr(result)
+
+
+def test_cached_tokens_are_tracked_separately_and_excluded_from_budget(tmp_path: Path) -> None:
+    events = [
+        {
+            "type": "status",
+            "phase": "step_end",
+            "usage": {
+                "inputTokens": 40_000,
+                "cachedInputTokens": 250_000,
+                "outputTokens": 10_000,
+                "reasoningTokens": 5_000,
+                "totalTokens": 305_000,
+            },
+        },
+        {
+            "type": "status",
+            "phase": "step_end",
+            "usage": {
+                "inputTokens": 30_000,
+                "cachedInputTokens": 250_000,
+                "outputTokens": 10_000,
+                "reasoningTokens": 5_000,
+                "totalTokens": 295_000,
+            },
+        },
+        {"type": "final", "text": "Completed with heavy prompt caching."},
+    ]
+    script = (
+        "import json, sys\n"
+        "for event in json.loads(sys.argv[1]):\n"
+        "    print(json.dumps(event), flush=True)\n"
+    )
+
+    result = run_dsh(
+        [sys.executable, "-c", script, json.dumps(events)],
+        cwd=tmp_path,
+        env={},
+        budget_tool_calls=40,
+        budget_seconds=5,
+        budget_tokens=300_000,
+    )
+
+    assert result.budget_exceeded is None
+    assert result.final_answer == "Completed with heavy prompt caching."
+    assert result.tokens == 600_000
+    assert result.token_usage is not None
+    assert result.token_usage.to_dict() == {
+        "input": 70_000,
+        "cached": 500_000,
+        "output": 20_000,
+        "reasoning": 10_000,
+    }
+    assert result.token_usage.budgeted == 100_000
+
+
+def test_non_cached_input_output_and_reasoning_enforce_token_budget(tmp_path: Path) -> None:
+    event = {
+        "type": "status",
+        "phase": "step_end",
+        "usage": {
+            "inputTokens": 150_000,
+            "cachedInputTokens": 100_000,
+            "outputTokens": 100_000,
+            "reasoningTokens": 50_000,
+            "totalTokens": 400_000,
+        },
+    }
+    script = "import json, time; print(json.dumps(" + repr(event) + "), flush=True); time.sleep(30)"
+
+    result = run_dsh(
+        [sys.executable, "-c", script],
+        cwd=tmp_path,
+        env={},
+        budget_tool_calls=40,
+        budget_seconds=5,
+        budget_tokens=300_000,
+    )
+
+    assert result.budget_exceeded == "tokens"
+    assert result.failure_reason == "budget_exceeded:tokens"
+    assert result.token_usage is not None
+    assert result.token_usage.to_dict() == {
+        "input": 150_000,
+        "cached": 100_000,
+        "output": 100_000,
+        "reasoning": 50_000,
+    }
+    assert result.token_usage.budgeted == 300_000

@@ -8,6 +8,7 @@ Read it before designing a feature's routes, and use the checklist in [code patt
 ## How an agent reaches the API
 
 - The `garden` command and its MCP server offer one tool per operation, built from the contract, for the operations the person's permissions allow ([ADR 0023](adr/0023-cli-discovery-and-mcp.md)).
+- Agents reaching Garden only through MCP never see the `SKILL.md` guides, so operation descriptions in `op(...)` must carry the domain rules a caller needs (such as currency `USD`, sign conventions, person-only steps and whether an action is final).
 - An agent learns a result's shape from the response model before it calls: MCP `outputSchema` (object results only, protocol 2025-06-18) and one "Returns ..." line in `--help` and in a paged tool's description. An operation with two success responses gets neither.
 - A critical operation (`confirm=True`) waits for the person to confirm it in the browser ([ADR 0012](adr/0012-confirmation-gate.md)).
 - Every save from an Agent login counts against a save limit, except operations marked `save=False`.
@@ -130,18 +131,19 @@ A screen can reload, but an agent has to guess what changed.
 ### 13. Errors an agent can act on
 
 **Breaks when** an error is a toast written for a screen, or a code only the frontend knows.
-**Build:** a problem document ([ADR 0009](adr/0009-problem-json-errors.md)) with a stable `code` member, the field path in `errors`, and what to do next in `detail`.
+**Build:** a problem document ([ADR 0009](adr/0009-problem-json-errors.md)) with a stable snake_case `code` member passed as a literal on every `ProblemError` raise, the field path in `errors`, and what to do next in `detail`.
+Framework errors receive `validation_failed` or the HTTP status name (such as `not_found`), and the CLI and MCP tool errors surface `code` beside the title.
 `staged_result_changed` is an example.
 The screen shows the server's text.
-**Check:** no error text is written in the frontend for a server rule.
+**Check:** `backend/tests/architecture/test_agent_rules.py` verifies the `Problem` schema and every raise site (zero legacy gaps remain), and no error text is written in the frontend for a server rule.
 
 ### 14. Confirm the wide or final actions
 
 **Breaks when** an agent closes something, overwrites other people's work, or changes many records without asking.
 **Example:** a month close never reverts ([ADR 0019](adr/0019-month-close.md)).
-**Build:** `confirm=True` on an operation that ends a lifecycle stage, overwrites other people's changes, changes many records in one call, or sends people a message.
+**Build:** `confirm=True` on an operation that ends a lifecycle stage, overwrites other people's changes, changes many records in one call, or sends people a message (including person-only critical operations such as `knowledge.document.erase`).
 Its dry run or staged result reports how many records it will change.
-**Check:** the contract marks the operation as critical.
+**Check:** the contract marks the operation as critical, and `backend/tests/architecture/test_agent_rules.py` checks critical verbs.
 
 ### 15. History, and undo where practical
 

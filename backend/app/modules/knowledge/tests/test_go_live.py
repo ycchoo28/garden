@@ -6,6 +6,7 @@ The background job runs in the test through `run_prepare_job` with the fake embe
 
 import uuid
 from collections.abc import AsyncIterator, Sequence
+from dataclasses import replace
 from datetime import timedelta
 from typing import Annotated, Any
 
@@ -16,6 +17,7 @@ from httpx import AsyncClient
 from sqlalchemy import update
 
 from app.config import get_settings
+from app.core.agent import CONFIRMATION_HEADER
 from app.core.users import CurrentPerson, current_person
 from app.core.users.access import SESSION_COOKIE
 from app.core.users.service import UserService, get_user_service
@@ -390,3 +392,48 @@ async def test_a_collection_readable_by_no_role_of_the_caller_fails_closed(
     _ = await apply_live(clock, client, identity, queue, collection_id, {"admins.md": RETENTION_V1})
     await sign_in(client, identity, NO_ROLES)
     assert (await search(client, "retention policy"))["results"] == []
+
+
+@pytest.mark.asyncio
+async def test_an_agent_approval_waits_for_the_persons_confirmation(
+    client: AsyncClient,
+    identity: FakeIdentity,
+    queue: RecordingQueue,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    collection_id = await new_collection(client, identity, "Confirmed", [EVERYONE])
+    await sign_in(client, identity, LENA)
+    batch_id = await publish(client, queue, collection_id, {"policy.md": RETENTION_V1})
+    _ = await submit(client, batch_id)
+
+    await sign_in(client, identity, DEV_ADMIN)
+    monkeypatch.setattr(
+        app.state,
+        "permissions",
+        [
+            replace(p, agent_allowed=True) if p.name == "knowledge.batch.decide" else p
+            for p in app.state.permissions
+        ],
+    )
+    body = {"reason": "Looks good."}
+    act_as_agent(app)
+    challenged = await client.post(f"/api/knowledge/batches/{batch_id}/approve", json=body)
+    assert challenged.status_code == 428, challenged.text
+    confirmation_id = challenged.json()["confirmation_id"]
+
+    act_as_browser(app)
+    confirmed = await client.post(
+        f"/api/agent/my-confirmations/{confirmation_id}/decision", json={"decision": "approve"}
+    )
+    assert confirmed.status_code == 200, confirmed.text
+
+    act_as_agent(app)
+    approved = await client.post(
+        f"/api/knowledge/batches/{batch_id}/approve",
+        json=body,
+        headers={CONFIRMATION_HEADER: confirmation_id},
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["state"] == "applied"
+    act_as_browser(app)

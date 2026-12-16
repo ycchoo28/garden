@@ -25,7 +25,7 @@ Each command below is the operation id as words, and the MCP tool name is the sa
 ## Collections and batches
 
 - Health: `garden knowledge status read --json` (`knowledge.status.read`).
-- Collections and their rules: `garden knowledge collection list --json` (`knowledge.collection.list`), or `collection read --collection-id <id>` (`knowledge.collection.read`).
+- Collections and their rules: `garden knowledge collection list --json` (`knowledge.collection.list`), or `garden knowledge collection read --collection-id <id> --json` (`knowledge.collection.read`).
 - Batches: `garden knowledge batch list --json` (`knowledge.batch.list`), with `--collection-id` or `--state` to narrow it.
   Read one, with its files and its preparation report: `garden knowledge batch read --batch-id <id> --json` (`knowledge.batch.read`).
 

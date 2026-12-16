@@ -14,7 +14,7 @@ Each command below is the operation id as words, and the MCP tool name is the sa
 
 ## Find things
 
-- Your permissions: `garden users me --json` (`users.self.read`).
+- Your permissions: `garden users self read --json` (`users.self.read`).
 - Claims you may see: `garden claims claim list --json` (`claims.claim.list`).
   Finance and admin see every claim, and everyone else sees their own, plus their department's if they manage it.
   It answers one page, newest first: follow `next` with `--offset` until it is null before you say a claim is not there.
@@ -44,6 +44,7 @@ Tell the person the claim is ready, and that they must certify and submit it in 
   The line stays in the history.
 - To cancel a submitted claim before anyone decides it, withdraw it: `garden claims claim withdraw --claim-id <id> --expected-version <version> --json` (`claims.claim.withdraw`).
   This is a critical action, so tell the person first, and wait for them to confirm in the browser.
+  A withdrawn claim is final and cannot be edited or submitted again.
 - Lines and claims on a draft or rejected claim can be changed.
   A submitted, approved or withdrawn claim cannot.
 
@@ -78,7 +79,7 @@ For a claimant whose claim is waiting for approval, and for approved or withdraw
   A stale version returns 409, so read the claim again and retry.
 - A line dated in a closed month is refused, and so is a void or submit in that month.
   Tell the person the month is closed, and do not try to date the line elsewhere to get round it.
-- Amounts are money strings with two decimals, such as `"42.50"`.
+- Amounts are USD money strings with two decimals, such as `"42.50"`.
   Do not send floats.
 - Upload a receipt with `--path`, never inside `--body`.
 - A 403 on the upload means the person lacks `files.upload`.

@@ -30,6 +30,17 @@ test('an employee submits a claim and their manager approves it', async ({ page 
   await expect(page.getByRole('cell', { name: 'Train to the client site', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: /View receipt/ }).first()).toBeVisible();
 
+  // The server now offers one next step, so the dialog opens right after saving the line (ADR 0033).
+  // Opening the step shows its control and never runs it.
+  const offer = page.getByRole('dialog', { name: 'Submit the claim' });
+  await expect(offer).toBeVisible();
+  await offer.getByRole('button', { name: 'Open the step' }).click();
+  await expect(offer).toBeHidden();
+  await expect(page.getByRole('checkbox', { name: /I certify/ })).toBeFocused();
+  // The card keeps the step after the dialog closes.
+  const nextStep = page.getByRole('region', { name: 'Next step' });
+  await expect(nextStep.getByRole('button', { name: 'Submit the claim' })).toBeVisible();
+
   await page.getByRole('checkbox', { name: /I certify/ }).check();
   await page.getByRole('button', { name: 'Certify and submit' }).click();
   await expect(page.getByRole('button', { name: 'Withdraw claim' })).toBeVisible();

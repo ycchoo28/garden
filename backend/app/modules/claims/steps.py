@@ -31,7 +31,7 @@ DECIDE = StepRule(
     permission="claims.decide",
     label="Decide the claim",
     reason="The claim is waiting for approval, and you may decide it.",
-    critical=False,
+    critical=True,
 )
 
 # Every rule, so a test can check each against the contract.

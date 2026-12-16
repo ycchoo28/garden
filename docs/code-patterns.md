@@ -38,6 +38,7 @@ async def list_categories(
 A response that holds a list declares it, as [Lists](#lists) describes.
 Every route needs both `op(...)` and a permission check, except the public routes that the architecture test lists.
 The operation id follows `module.resource.verb`.
+Put domain rules that an MCP-only agent needs (currency `USD`, sign conventions, person-only steps, finality) in the `op(...)` description, because agents reaching Garden through MCP do not see the `SKILL.md` files.
 
 ## Lists
 
@@ -103,6 +104,8 @@ The repository reads `limit + 1` rows, and `offset_page` or `cursor_page` makes 
   It gives page numbers and jumping to a page, so it is the default and fits admin screens.
   When a row is added or removed while someone reads, a row can be repeated or missed.
   The database steps over every skipped row, so offsets stop at `max_offset`, 10,000 by default.
+  `next` never points past `max_offset` (so following `next` never ends in 422); on the last page before the cap, `next` is `null` and the agent's paging note tells it to narrow the filters.
+  The agent reads the default page size from the contract's `limit` default, and the claims frontend ties its `MAX_OFFSET` to the generated offset maximum by test.
 - Cursor means "continue after the last row I saw".
   Use it when new rows arrive at the top, or when a program must read every row once.
   It gives no page numbers.
@@ -150,7 +153,7 @@ The app also refuses to start when a role names a permission that no module decl
 ## Errors
 
 Raise a `ProblemError` subclass such as `NotFound`, `Forbidden` or `Conflict`, with a literal `code`, such as `raise NotFound("No claim has that identifier.", code="claim_not_found")`.
-The app turns it into an RFC 9457 problem document with the right status code.
+The app turns it into an RFC 9457 problem document with the right status code; framework errors receive `validation_failed` or the HTTP status name (such as `not_found`).
 The code is lower case words joined by underscores, starts with the thing it is about, and does not change when the wording does.
 
 ## Business changes and the audit trail
@@ -278,7 +281,8 @@ Architecture tests enforce the rules a test can see, in `backend/tests/architect
 - Every operation with a verb that ends a stage, overwrites, changes many records or sends (`close`, `approve`, `erase`, `undo` and the like) is `confirm=True` or has a reason in `CONFIRM_EXEMPT`.
 - Every problem raised in the application passes a literal `code="..."`, and the problem schema declares `code`.
 
-Each check has a legacy inventory of today's gaps that only shrinks: fix the route, remove its entry and lower the count.
+Each check has a shrink-only legacy inventory of gaps that existed before the rule: fix a route, remove its entry and lower the count.
+Uploads, versions and problem codes are now at zero legacy entries; only the remaining legacy export and confirm entries stay in their inventories.
 The tests do not see the rest of the checklist, which review still holds: that an import value can also be set by a normal operation, that a stale write answers with the current value, that a second apply changes nothing, what a problem's `detail` says, idempotent creates, batch and `dry_run`, jobs, audit contents and eval tasks.
 They also cannot tell that an export's JSON read has the same content, or that the digest is checked on apply; they check that the declared operations exist, have the right shape, and that the code is raised somewhere.
 A route that only serves bytes through a JSON-typed schema (the file read) cannot be told from a data read, so it is not listed as an export.
